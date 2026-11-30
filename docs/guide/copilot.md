@@ -53,9 +53,25 @@ git push -u origin main
 
 - `upstream` は公開のキット（取り込む元）、`origin` は会社の非公開リポジトリ（台本を置く先）です
 - `git remote set-url --push upstream no-push` で、公開のキットへの push が失敗するようにしてあります（間違えて台本を公開しないため）
-- Import で作ったときは、`git clone` で会社のリポジトリを取ってきたあと、`git remote add upstream https://github.com/airesearchagl-art/explainer-reel-kit.git` と `git remote set-url --push upstream no-push` を実行します
+- Import で作ったときや、ほかの人が作った会社のリポジトリを使うときは、`git clone` で会社のリポジトリを取ってきたあと、`git remote add upstream https://github.com/airesearchagl-art/explainer-reel-kit.git` と `git remote set-url --push upstream no-push` を実行します
+- `git clone` は、VS Code で開いているフォルダの中ではなく、`$env:USERPROFILE` などで実行します。取ってきたら、VS Code で**そのフォルダ**（`.git` があるフォルダ）を開きます。以前に ZIP で展開したキットのフォルダは Git のリポジトリではないので、Copilot が `git` のコマンドで止まります
 
-### キットの更新を取り込む
+### commit の作者名を no-reply にする
+
+Git は、PC の設定にある実名と会社のメールアドレスを、commit の作者として書き込みます。commit の中身は、リポジトリを見られる人に読めます。会社のリポジトリでは、GitHub の **no-reply のアドレス**を作者にしておきます。
+
+1. 会社のアカウントで GitHub の **Settings → Emails** を開き、`12345678+アカウント名@users.noreply.github.com` の形のアドレスを写す（数字はアカウントごとに違う）
+2. 同じ画面で「Keep my email addresses private」と「Block command line pushes that expose my email」にチェックを入れる（会社のアドレスの commit を push しようとすると、GitHub が止める）
+3. 会社のリポジトリのフォルダで、このリポジトリだけの設定にする（`--global` は使わない。ほかのリポジトリの設定は変わらない）
+
+```powershell
+git config user.name "アカウント名"
+git config user.email "12345678+アカウント名@users.noreply.github.com"
+```
+
+まだ push していない commit の作者を直すときは、`git log origin/main..HEAD --format="%h %an <%ae> %s"` で見て、1 件なら `git commit --amend --reset-author --no-edit` で直してから push します。
+
+### キットの更新を取り込む（手で）
 
 ```powershell
 cd $env:USERPROFILE\explainer-reel-kit
@@ -63,6 +79,69 @@ git fetch upstream
 git merge upstream/main
 git push origin main
 ```
+
+### キットの更新を取り込む（自動で PR を作る）
+
+会社のリポジトリに次のワークフローを置くと、毎週月曜 9:00（日本時間）に公開のキットを見て、新しい更新があれば「キットの更新を取り込む（日付）」という PR を作ります。人は PR の中身を見て merge するだけです。Actions のページで「Run workflow」を押せば、いつでも動かせます。
+
+先に、会社のリポジトリの **Settings → Actions → General** で次のようにして **Save** します。
+
+- Workflow permissions: **Read and write permissions**
+- **Allow GitHub Actions to create and approve pull requests** にチェック
+
+組織（Organization）のリポジトリで、ここが選べないときは、組織の側で止められています。組織の管理者に、組織の Settings → Actions で許すよう頼みます。
+
+`.github/workflows/sync-kit.yml` を作り、commit して `git push origin main` します。
+
+```yaml
+name: キットの更新を取り込む
+on:
+  schedule:
+    - cron: '0 0 * * 1'   # 毎週月曜 9:00（日本時間）
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: 公開のキットを取得
+        run: |
+          git remote add upstream https://github.com/airesearchagl-art/explainer-reel-kit.git
+          git fetch upstream main
+      - name: 新しい更新があれば PR を作る
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git merge-base --is-ancestor upstream/main HEAD; then
+            echo "新しい更新はありません"; exit 0
+          fi
+          BR="sync/kit-$(date +%Y%m%d)"
+          git checkout -b "$BR" upstream/main
+          git push origin "$BR" --force
+          gh pr create --base main --head "$BR" \
+            --title "キットの更新を取り込む（$(date +%Y-%m-%d)）" \
+            --body "公開のキット（airesearchagl-art/explainer-reel-kit）の main を取り込みます。中身を見て merge してください。" \
+            || echo "同じ PR がすでにあります"
+```
+
+- 置いたら、Actions の「キットの更新を取り込む」→「Run workflow」で動かし、ログに「新しい更新はありません」と出ることを確かめます
+- PR は公開のキットの main をそのまま持ってきます。会社のリポジトリで直した所（`.gitignore` の `reels/` の行など）とぶつかったら、PR の画面か手元で、会社のリポジトリの側を残して直します
+- 会社のリポジトリが非公開でも、このワークフローは公開のキットを読むだけです。会社のリポジトリの中身を外に送りません
+
+### メンバーで使う
+
+会社のリポジトリを、同じ部署の何人かで使うときです。
+
+- **置き場所**: 個人のアカウントの非公開リポジトリには「共同作業者（Collaborators）」を足せますが、権限を細かく分けられず、持ち主が抜けると困ります。所属先に GitHub の組織（Organization）があれば、そこへ移して（Settings → General → Danger Zone →「Transfer」）、チーム単位で権限を付けるのがおすすめです。どこに置いてよいかは所属先の決まりに従います
+- **移したあと**: 各 PC で `git remote set-url origin <新しい URL>` に変えます（古い URL も転送されますが、変えておきます）。上の Actions の設定（Read and write・PR の作成）は移した先でもう一度確かめます
+- **main を守る**: Settings → Branches（か Rules）で main を保護し、直接の push を止め、PR とレビューを通すようにします。自動の取り込みの PR も、この流れで merge します
+- **各メンバーがすること**: clone → `upstream` の登録（`no-push` まで）→ 作者名を no-reply に → `install.ps1` → `erkit doctor`。許可リスト（`config/approved_ai.yaml`）と `config/kit.yaml` は PC ごとの設定で、リポジトリでは共有されません
+- **台本と資料**: `reels/` は既定で Git に入りません。台本を共有するかは、所属先の決まりを確かめてから決めます（上の「台本をリポジトリに残すか」）
 
 ### 台本をリポジトリに残すか
 
@@ -106,6 +185,9 @@ approved:
 | Git | リポジトリの取得 | `winget install Git.Git` |
 
 入れたら、準備 1 で取ってきたフォルダでキットを入れます。段 1 ではブラウザを入れません。
+
+- ソフトを入れたあとは、**VS Code のウィンドウをすべて閉じて開き直します**。開いたままだと、VS Code のターミナル（と Copilot が打つコマンド）が入れる前の PATH のままで、`python` や `ffmpeg` が見つかりません
+- `install.ps1` は、許可リスト（`config/approved_ai.yaml`）が無ければひな形から写します。許可リストは人だけが書くので、Copilot は `install.ps1` を打たずに止まることがあります。そのときは人が打つか、先に人が `Copy-Item .\config\approved_ai.example.yaml .\config\approved_ai.yaml` を実行してから Copilot に続きを頼みます
 
 ```powershell
 cd $env:USERPROFILE\explainer-reel-kit
@@ -219,5 +301,5 @@ erkit make reels\my-tool\my-tool.storyboard.md --render-mode interactive
 
 ## 人が打つコマンド
 
-- 準備 1 の取り込み、準備 2 の許可リスト、`install.ps1`、`erkit doctor`
+- 準備 1 の取り込み・作者名の設定・Actions の設定、準備 2 の許可リスト、`install.ps1`、`erkit doctor`
 - 段 2 のソフトの申請と導入

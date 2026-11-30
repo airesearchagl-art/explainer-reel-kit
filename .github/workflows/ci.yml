@@ -13,7 +13,7 @@ jobs:
     name: 公開してよいかの点検
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0   # 履歴の名前・メールも検査する
           # PR では GitHub が作る仮のマージ commit（アカウントの主アドレスで作られる）ではなく、PR の先頭そのものを検査する
@@ -36,7 +36,7 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         python: ["3.10", "3.12"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
