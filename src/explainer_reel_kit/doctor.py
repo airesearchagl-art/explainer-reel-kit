@@ -34,7 +34,8 @@ HINTS = {
     "ffmpeg": "ffmpeg を入れる（例: winget install Gyan.FFmpeg）。入れたらターミナルを開き直し、ffmpeg -version で確かめる",
     "powerpoint": "PowerPoint のデスクトップ版（Microsoft 365 / Office）が要る。Web 版・ストア版の閲覧用では書き出せない",
     "engine": "AivisSpeech（https://aivis-project.com/）を入れて起動する。起動していれば http://127.0.0.1:10101 で待ち受ける",
-    "voice": "AivisSpeech の画面で既定の声（ほのか）を入れるか、erkit voice list の一覧から選んで config/kit.yaml の voice.speaker に書く",
+    "voice": "AivisSpeech の画面で既定の声（ほのか）を入れるか、erkit voice list の一覧から選んで config/kit.yaml の voice.speaker に書く。"
+             "入れ方は docs/guide/00-setup.md の「先に人がすること」",
     "output": "config/kit.yaml の output_root か環境変数 ERKIT_OUTPUT_ROOT で、書き込めるフォルダを指定する",
     "approved_ai": "config/approved_ai.yaml の形を直す（書き方はファイルの先頭のコメントと docs/guide/confidentiality.md）。"
                    "書くのは人だけ",

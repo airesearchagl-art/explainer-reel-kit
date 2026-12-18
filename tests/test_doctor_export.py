@@ -55,6 +55,18 @@ def test_doctor_default_voice_missing(tmp_path, capsys, monkeypatch):
     voice = next(c for c in data["checks"] if c["key"] == "voice")
     assert voice["status"] == "fail" and "808373280 Test / ノーマル" in voice["detail"] and "voice.speaker" in voice["hint"]
     assert data["ok"] is False
+    # 声の入れ方の手順書（KC-05 の 00-setup.md の節）へたどり着ける
+    assert "docs/guide/00-setup.md" in voice["hint"] and "「先に人がすること」" in voice["hint"]
+
+
+def test_doctor_voice_hint_is_printed(tmp_path, capsys, monkeypatch):
+    """表の形の表示でも、既定の声が無い行の下に手順書の案内が出る。"""
+    monkeypatch.setenv("ERKIT_OUTPUT_ROOT", str(tmp_path / "o"))
+    cfg = tmp_path / "kit.yaml"
+    cfg.write_text("voice:\n  speaker: 55\n", encoding="utf-8")
+    assert doctor.main(["--config", str(cfg), "--skip-browser"], transport=FakeEngine(), platform="linux") == 1
+    out = capsys.readouterr().out
+    assert "→ " in out and "docs/guide/00-setup.md の「先に人がすること」" in out
 
 
 def test_doctor_config_error(tmp_path, capsys):
