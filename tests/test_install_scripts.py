@@ -6,8 +6,10 @@
 """
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -49,8 +51,52 @@ def test_install_steps_in_order():
 
 def test_erkit_ps1_passes_args_and_exit_code():
     text = (ROOT / "erkit.ps1").read_text(encoding="ascii")
-    assert "& $erkit @args" in text
-    assert "exit $LASTEXITCODE" in text
+    assert "& $python -m explainer_reel_kit @args" in text
+    assert "exit $code" in text
+
+
+def _code_lines(text: str) -> list[str]:
+    """コメント（# の後ろ・<# #> の中）と、案内の文字列（Write-…）を除いた行。"""
+    body = re.sub(r"<#.*?#>", "", text, flags=re.S)
+    lines = []
+    for ln in body.splitlines():
+        code = ln.split("#", 1)[0]
+        if re.search(r"Write-(Host|Note|Warn|Step)", code):
+            continue
+        lines.append(code)
+    return lines
+
+
+@pytest.mark.parametrize("path", SCRIPTS, ids=lambda p: p.name)
+def test_scripts_do_not_run_erkit_exe(path):
+    """erkit.exe が起動できない PC でも動くよう、仮想環境の Python から -m explainer_reel_kit で呼ぶ。"""
+    code = "\n".join(_code_lines(path.read_text(encoding="ascii")))
+    assert "erkit.exe" not in code
+    assert re.search(r"&\s*\$(python|venvPy)\s+-m\s+explainer_reel_kit", code)
+
+
+def test_erkit_ps1_never_reports_failure_as_success():
+    """起動できなかったとき（例外・終了コードが無い）に 0 で終わらない。"""
+    text = (ROOT / "erkit.ps1").read_text(encoding="ascii")
+    code = "\n".join(_code_lines(text))
+    # 前の終了コードを消してから呼ぶ（起動しなかったのに前の 0 を返さない）
+    assert code.index("$global:LASTEXITCODE = $null") < code.index("-m explainer_reel_kit @args")
+    # 例外は 1
+    catch = code[code.index("} catch {") + len("} catch {"):]
+    assert "exit 1" in catch.split("}", 1)[0]
+    # 終了コードが無ければ 1
+    assert re.search(r"if \(\$null -eq \$code\) \{[^}]*exit 1", code, re.S)
+    # exit 0 を直接書かない（成功は Python の終了コードそのまま）
+    assert not re.search(r"\bexit 0\b", code)
+
+
+def test_install_doctor_uses_python_and_survives_failure():
+    text = (ROOT / "install.ps1").read_text(encoding="ascii")
+    step5 = text[text.index('Write-Step "5/5 erkit doctor"'):text.index('Write-Host "Done."')]
+    assert "& $venvPy -m explainer_reel_kit doctor" in step5
+    assert "$global:LASTEXITCODE = $null" in step5
+    assert "} catch {" in step5
+    assert "troubleshooting.md" in step5
 
 
 def _powershell() -> str | None:
@@ -79,3 +125,40 @@ def test_erkit_ps1_without_venv_says_install(tmp_path):
                         "-File", str(copy), "doctor"], capture_output=True, text=True, timeout=120)
     assert r.returncode == 2
     assert "install.ps1" in r.stdout
+
+
+@pytest.mark.skipif(_powershell() is None, reason="PowerShell が無い（Windows の CI で確かめる）")
+def test_erkit_ps1_when_python_cannot_start(tmp_path):
+    """.venv の python.exe が起動できない（中身が実行できないファイル）とき、終了コード 1 で、0 にならない。"""
+    copy = tmp_path / "erkit.ps1"
+    shutil.copy(ROOT / "erkit.ps1", copy)
+    scripts = tmp_path / ".venv" / "Scripts"
+    scripts.mkdir(parents=True)
+    (scripts / "python.exe").write_bytes(b"not a program")
+    r = subprocess.run([_powershell(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                        "-File", str(copy), "doctor"], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "troubleshooting" in r.stdout
+
+
+@pytest.mark.skipif(sys.platform != "win32" or _powershell() is None, reason="Windows だけ（ジャンクションを使う）")
+def test_erkit_ps1_passes_exit_codes_without_erkit_exe(tmp_path):
+    """erkit.exe を使わずに動き、終了コードをそのまま返す（0 と 1）。.venv\\Scripts を、テストを動かしている
+    Python のフォルダへのジャンクションにする（キットはその Python に入っている）。"""
+    copy = tmp_path / "erkit.ps1"
+    shutil.copy(ROOT / "erkit.ps1", copy)
+    (tmp_path / ".venv").mkdir()
+    link = tmp_path / ".venv" / "Scripts"
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(Path(sys.executable).parent)],
+                   check=True, capture_output=True)
+    if not (link / "python.exe").exists():
+        pytest.skip("テストの Python のフォルダに python.exe が無い")
+
+    def run(*args):
+        return subprocess.run([_powershell(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                               "-File", str(copy), *args], capture_output=True, text=True, timeout=300)
+
+    ok = run("check", str(ROOT / "samples" / "u-value" / "u-value.storyboard.md"))
+    assert ok.returncode == 0, ok.stdout + ok.stderr
+    ng = run("check", str(tmp_path / "missing.storyboard.md"))
+    assert ng.returncode == 1, ng.stdout + ng.stderr

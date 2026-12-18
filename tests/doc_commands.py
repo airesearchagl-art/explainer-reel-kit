@@ -18,7 +18,9 @@ ROOT = Path(__file__).resolve().parent.parent
 FENCE = re.compile(r"^\s*```")
 INLINE = re.compile(r"`([^`\n]+)`")
 # erkit の前が語の一部（explainer-reel-kit・.venv/Scripts/erkit のパス）でないもの。} や | や # の手前まで
-CMD_IN_LINE = re.compile(r"(?<![\w./\\-])(?:\.\\erkit\.ps1|\./erkit\.ps1|erkit)\s+([^}|#`]*)")
+# 代わりの呼び方（仮想環境の Python から）: python -m explainer_reel_kit、.venv/Scripts/python -m explainer_reel_kit
+PY_M = r"(?:\.venv[\\/](?:Scripts|bin)[\\/])?python(?:\.exe)?\s+-m\s+explainer_reel_kit"
+CMD_IN_LINE = re.compile(r"(?<![\w./\\-])(?:" + PY_M + r"|\.\\erkit\.ps1|\./erkit\.ps1|erkit)\s+([^}|#`]*)")
 PATH_PREFIXES = ("samples/", "examples/", "src/", "dictionaries/", "config/")
 
 
@@ -34,7 +36,7 @@ def extract_commands(path: Path) -> list[tuple[int, str]]:
             found += [(no, m.group(1).strip()) for m in CMD_IN_LINE.finditer(line)]
         else:
             for span in INLINE.findall(line):
-                m = re.match(r"^(?:\.\\erkit\.ps1|erkit)\s+(.+)$", span.strip())
+                m = re.match(r"^(?:" + PY_M + r"|\.\\erkit\.ps1|erkit)\s+(.+)$", span.strip())
                 if m:
                     found.append((no, m.group(1).strip()))
     return found

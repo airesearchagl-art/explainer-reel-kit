@@ -23,7 +23,7 @@ erkit make samples\u-value\u-value.storyboard.md --serve samples\u-value\app --a
 | 見るもの | 確かめること |
 |---|---|
 | `u_value.pptx`（PowerPoint で開く） | 動き（赤枠・矢印の順番）、文字の大きさ・はみ出し、見出し |
-| `work\check\overlay.png` | 赤枠・矢印が、指したい部品に重なっているか。段落の順と枠の順が合っているか |
+| `work\check\overlay.png` | 赤枠・矢印が、指したい部品に重なっているか。段落の順と枠の順が合っているか。枠の左上の番号札（`1 card_1` など）は、この確認画像にだけ出る目印で、動画には出ません |
 | `run.json` の `warnings` | 位置の決まらない注釈・足りない画像など |
 
 ## 3. 読みを確かめる
@@ -37,6 +37,7 @@ erkit voice kana samples\u-value\u-value.storyboard.md --sentences --out output\
 - 読みが違う語は、読み辞書に書きます。建築の用語なら例の辞書があります: `erkit voice kana samples\u-value\u-value.storyboard.md --dictionary architecture`
 - 自分の辞書は `dictionaries\<名前>.yaml` に置き、`config\kit.yaml` の `voice.dictionaries` に名前を書きます（書き方は [narration.md](../design/narration.md)）
 - 読みで直せない語は、台本のナレーションを読みのとおりに書き換えます（「ユー値」「ローイー」など）。interactive の字幕には、段落の直後の `<!-- subtitle: … -->` で元の表記を出せます（[07-export.md](07-export.md) の「字幕」）
+- **特に見る語**: 同じ漢字で読みが 2 つある語は、読み上げが文脈どおりにならないことがあります。建築の用語に多いので、`--sentences` の結果で必ず確かめます。例: 日影（日影規制・日影図では「にちえい」、日常では「ひかげ」）。違っていれば読み辞書に足すか、ナレーションを読みで書きます
 - 抑揚・間は、試作の MP4 を聞いて確かめます。文ごとに聞き比べるなら、作った後に `erkit voice review`（[07-export.md](07-export.md) の「読みを文ごとに確かめる」）
 
 ## 4. 直す
