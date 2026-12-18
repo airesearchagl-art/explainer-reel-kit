@@ -112,7 +112,7 @@ def test_powershell_syntax(path):
         "if ($errs.Count -gt 0) { $errs | ForEach-Object { Write-Output $_.ToString() }; exit 1 } else { exit 0 }"
     )
     r = subprocess.run([_powershell(), "-NoProfile", "-NonInteractive", "-Command", script],
-                       capture_output=True, text=True, timeout=120)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
 
 
@@ -122,7 +122,7 @@ def test_erkit_ps1_without_venv_says_install(tmp_path):
     copy = tmp_path / "erkit.ps1"
     shutil.copy(ROOT / "erkit.ps1", copy)
     r = subprocess.run([_powershell(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                        "-File", str(copy), "doctor"], capture_output=True, text=True, timeout=120)
+                        "-File", str(copy), "doctor"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
     assert r.returncode == 2
     assert "install.ps1" in r.stdout
 
@@ -136,7 +136,7 @@ def test_erkit_ps1_when_python_cannot_start(tmp_path):
     scripts.mkdir(parents=True)
     (scripts / "python.exe").write_bytes(b"not a program")
     r = subprocess.run([_powershell(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                        "-File", str(copy), "doctor"], capture_output=True, text=True, timeout=120)
+                        "-File", str(copy), "doctor"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
     assert r.returncode == 1, r.stdout + r.stderr
     assert "troubleshooting" in r.stdout
 
@@ -156,7 +156,7 @@ def test_erkit_ps1_passes_exit_codes_without_erkit_exe(tmp_path):
 
     def run(*args):
         return subprocess.run([_powershell(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                               "-File", str(copy), *args], capture_output=True, text=True, timeout=300)
+                               "-File", str(copy), *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
 
     ok = run("check", str(ROOT / "samples" / "u-value" / "u-value.storyboard.md"))
     assert ok.returncode == 0, ok.stdout + ok.stderr
