@@ -78,7 +78,7 @@ capture:
 | クラス | 使いどころ | 大きさの目安 |
 |---|---|---|
 | `.wrap` | 全体の枠。上下 50px・左右 70px の余白の中で縦に並べ、中央に寄せる（間 34px） | — |
-| `.row`（`.row.tight`） | カードを横に並べる（間 36px、tight は 18px）。幅は `style="flex:1.2"` の比で分ける | — |
+| `.row`（`.row.tight`） | カードを横に並べる（間 40px＝`--mark-gap`、tight は 32px）。幅は `style="flex:1.2"` の比で分ける | — |
 | `.card`（`.center` `.accent` `.warn`） | 白いカード（角丸 22px・枠 3px）。1 枚に「タグ → 見出し → 本文」まで | 中は 3〜5 行 |
 | `.t`（`.t.sm`） | カードの見出し | 62px（sm 50px） |
 | `.s`（`.s.sm`） | 本文 | 46px（sm 36px） |
@@ -91,6 +91,43 @@ capture:
 - カードは横に 2〜4 枚、縦に 2 段まで。6 段の流れは `.row.tight` に小さめのカード（見出し 44px・本文 32px）を並べる
 - 色は意味で使う（青＝操作・入力、緑＝結果・安全、黄＝注意・止める、灰＝その他）。赤は注釈（赤枠）とぶつかるので使わない
 - 指したいもの（赤枠の対象）は、カード 1 枚か、`.hl` を付けた 1 かたまりにする（文字 1 つを指すと枠が小さすぎる）
+- 赤枠で指す部品の間は `--mark-gap`（40px）より狭くしない（次の節）
+
+## 赤枠が隣に重ならない間隔
+
+スライドの赤枠（`highlight_box`）は、部品（`data-mark` の要素）の縁から**約 30px 外**まで出ます（図の 2420px 幅で）。
+
+| 内訳 | 図の px |
+|---|---|
+| 余白（台本の `recipe_params.pad`、既定は画像の幅の 0.01） | 約 24px |
+| 線（4.5pt）の外側半分 | 約 6px |
+
+部品の間がこれより狭いと、赤枠が隣の部品の縁や、矢印・見出しの文字に重なります。共通の CSS は、並べる部品の間を
+**`--mark-gap`（40px＝約 30px ＋ ゆとり 10px）**にしてあります（`.row`・`.flow`・`.cards`・`.branch` の分かれ道と条件・`.analogy`・断面図の室内と室外。
+図の題 `.part-title` と部品の間も 40px）。自分で並べるときも、`gap: var(--mark-gap)` を使います。
+
+- `.row.tight`（32px）は詰めた並びで、赤枠の外側がぎりぎり届かない間隔です。指すなら `pad: 0.005`（外側まで約 18px）にする
+- 帯の外に出すラベル（範囲の `.narrow` の `<em>`）も、帯から `--mark-gap` 離す（自分の赤枠の線にかからない）
+
+**作りとして隣と接している部品**は、間隔を広げられません。台本の `recipe_params.pad` で余白を狭くします。
+
+| 部品 | 既定の余白で起きること | 台本の書き方 |
+|---|---|---|
+| 比較表の行（`row_*`） | 赤枠が上下の行に約 30px 入る（文字にはかからない。セルの上下の余白は 34px） | `pad: 0`（隣へは線の外側の約 6px だけ） |
+| 断面図の層（`layer_*`） | 赤枠が左右の層に約 30px 入る（文字にはかからない。薄い層の幅は 230px） | `pad: 0` |
+| 範囲の目安の線（`target`） | 線は帯を横切るので、赤枠も帯と帯の文字にかかる（`pad: 0` でも） | 赤枠でなく矢印で指す: `recipe: arrow_move`、`to: {mark: target}`、`from_side: top` |
+| 分岐の問い（`question`） | 問いから下へ伸びる線（`.stem`）に赤枠がかかる（問いの一部なので、そのままでよい） | — |
+
+```yaml
+recipe: highlight_box
+recipe_params:
+  mark: row_coated
+  pad: 0            # 隣と接する部品（比較表の行・断面図の層）は余白を 0 に
+```
+
+- `pad` は画像の幅に対する比（0〜0.2）。0 にしても線の太さ（約 12px）の半分は部品の外に出る
+- 確かめ方: 全部品の一覧（`samples/_parts/README.md` のコマンド）で、`--overlay` の確認画像の枠が隣に届いていないかを見る。
+  キットのテスト `tests/test_parts_mark_spacing.py` が、部品 7 種を既定の余白で描いて確かめている
 
 ## 共通の CSS の参照の仕方
 
@@ -119,7 +156,7 @@ capture:
 | 比較表 | `compare.html` | `table.compare` | `thead th`（観点）、`tbody th`（比べるもの）、`tr.best` / `td.best`（おすすめ）、`.good` / `.weak` | `row_single` `row_double` `row_coated`（行に付ける） | 比べる |
 | 数値の範囲（帯と目安） | `range.html` | `.range` | `.lane`（1 行）＞ `.lane-label` と `.track` ＞ `.band`（`style="--l:…%;--w:…%"`＝範囲の始まりと幅、狭い帯は `.narrow` と `<em>`）、`.axis` ＞ `.tick`・`.unit`・`.target`（目安の線） | `band_single` `band_double` `band_coated` `target` | 条件 |
 | フロー（矢印の流れ） | `flow.html` | `.flow` | `.step`（`.num`・`b`・`span`）、`.to`（矢印） | `step_1`〜`step_4` | しくみ |
-| カード（2〜4 枚） | `cards.html` | `.cards` | `.card` に `.badge`（番号）、`.tag`・`.t.sm`・`.s.sm` | `card_1`〜`card_3` | 減らし方・まとめ |
+| カード（2〜4 枚） | `cards.html` | `.cards` | `.card` に `.badge`（番号。カードの内側の左上）、`.tag`・`.t.sm`・`.s.sm` | `card_1`〜`card_3` | 減らし方・まとめ |
 | 条件の分岐 | `branch.html` | `.branch` | `.q`（問い）、`.stem`、`.paths` ＞ `.path` ＞ `.cond`（条件）と `.leaf`（答え） | `question` `leaf_cold` `leaf_sun` `leaf_both` | 選び方 |
 | たとえ（身近なもの） | `analogy.html` | `.analogy` と `.map` | `.side`（身近なもの・本題）、`.eq`（≒）、`.map` の `.l`・`.mid`・`.r`（対応） | `everyday` `topic` `mapping` | 問い |
 

@@ -21,6 +21,10 @@
   --term: #14213d;   --term-ink: #e8edf7;
   --font: "Noto Sans CJK JP", "Noto Sans JP", "Yu Gothic UI", "Meiryo", "Hiragino Sans", sans-serif;
   --mono: "Noto Sans Mono CJK JP", "BIZ UDGothic", "MS Gothic", "DejaVu Sans Mono", monospace;
+
+  /* 赤枠が隣に届かない間隔: スライドの赤枠は部品の縁から 余白 24px（画像幅の 0.01）＋ 線 4.5pt の外側半分 約 6px
+     ＝ 約 30px 外まで出る。これに 10px のゆとりを足す。赤枠で指す部品の間はこれより狭くしない（docs/design/diagram.md） */
+  --mark-gap: 40px;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -46,8 +50,8 @@ body {
 }
 
 /* 横に並べる（カードは flex の比で幅を分ける: style="flex:1.2" など） */
-.row { display: flex; gap: 36px; align-items: stretch; }
-.row.tight { gap: 18px; }
+.row { display: flex; gap: var(--mark-gap); align-items: stretch; }
+.row.tight { gap: 32px; }  /* 詰めた並び。赤枠の外側（約 30px）がぎりぎり届かない。指すなら pad を小さく（diagram.md） */
 
 /* カード: 1 枚に「タグ → 見出し → 本文」まで。文字は 3〜5 行に収める */
 .card {
@@ -120,7 +124,7 @@ body {
 .c-gray  { background: var(--gray-bg);  color: var(--gray);  border-color: var(--line); }
 
 /* 図の上の短い題（どの部品でも使う） */
-.part-title { font-size: 54px; font-weight: 700; line-height: 1.3; }
+.part-title { font-size: 54px; font-weight: 700; line-height: 1.3; margin-bottom: 6px; }  /* .wrap の間 34px と合わせて --mark-gap */
 .part-note  { font-size: 36px; color: var(--muted); line-height: 1.4; }
 
 /* ---- 1. 断面図（.section）: 層を左（室内）から右（室外）へ重ねる ------------------------------
@@ -133,8 +137,8 @@ body {
   width: 260px; display: flex; align-items: center; justify-content: center;
   font-size: 46px; font-weight: 700; border-radius: 22px;
 }
-.section .side.in  { background: #ffe9d6; color: #8a4b12; margin-right: 18px; }
-.section .side.out { background: var(--blue-bg); color: var(--blue); margin-left: 18px; }
+.section .side.in  { background: #ffe9d6; color: #8a4b12; margin-right: var(--mark-gap); }
+.section .side.out { background: var(--blue-bg); color: var(--blue); margin-left: var(--mark-gap); }
 .section .layer {
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
   border: 3px solid; border-left-width: 0; text-align: center; padding: 20px 12px;
@@ -143,7 +147,7 @@ body {
 .section .layer:first-of-type, .section .side + .layer { border-left-width: 3px; }
 .section .layer b { font-size: 44px; line-height: 1.25; white-space: nowrap; }
 .section .layer span { font-size: 34px; color: var(--ink-sub); }
-.section .layer.thin { flex: 0 0 190px; }
+.section .layer.thin { flex: 0 0 230px; }  /* 隣の層の赤枠（約 30px 入り込む）が、この層の文字に届かない幅 */
 .section-caption { display: flex; justify-content: space-between; font-size: 36px; color: var(--ink-sub); }
 
 /* ---- 2. 比較表（table.compare）: 行＝比べるもの、列＝観点。.best でおすすめの行・セル ------------ */
@@ -173,7 +177,7 @@ table.compare .weak { color: var(--muted); }
                display: flex; align-items: center; justify-content: center; font-size: 38px; font-weight: 700;
                white-space: nowrap; }
 /* 狭い帯は文字を帯の左に出す: <div class="band narrow" …><em>5.8〜6.0</em></div> */
-.range .band.narrow em { position: absolute; right: 100%; margin-right: 16px; font-style: normal; color: var(--ink-sub); }
+.range .band.narrow em { position: absolute; right: 100%; margin-right: var(--mark-gap); font-style: normal; color: var(--ink-sub); }  /* 帯の赤枠の線にかからない */
 .range .axis { position: relative; margin-left: 560px; height: 90px; border-top: 4px solid var(--ink-sub); }
 .range .tick { position: absolute; top: 0; transform: translateX(-50%); font-size: 36px; color: var(--ink-sub);
                padding-top: 14px; }
@@ -188,20 +192,21 @@ table.compare .weak { color: var(--muted); }
                    font-size: 36px; color: var(--teal); background: var(--bg); padding: 0 10px; }
 
 /* ---- 4. フロー（.flow）: 番号つきの段（.step）を矢印でつなぐ ----------------------------------------- */
-.flow { display: flex; align-items: stretch; gap: 22px; }
+.flow { display: flex; align-items: stretch; gap: var(--mark-gap); }
 .flow .step { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
               text-align: center; background: #fff; border: 3px solid var(--line); border-radius: 22px;
-              padding: 34px 24px; gap: 14px; }
+              padding: 34px 16px; gap: 14px; }
 .flow .step .num { width: 84px; height: 84px; border-radius: 50%; display: flex; align-items: center;
                    justify-content: center; font-size: 46px; font-weight: 700; border: 3px solid; }
 .flow .step b { font-size: 50px; line-height: 1.3; }
-.flow .step span { font-size: 38px; color: var(--ink-sub); line-height: 1.4; }
+.flow .step span { font-size: 36px; color: var(--ink-sub); line-height: 1.4; }
 .flow .to { align-self: center; font-size: 72px; color: var(--muted); line-height: 1; }
 
 /* ---- 5. カード（.cards）: 2〜4 枚を並べる。既存の .card に番号（.badge）を付ける ---------------------- */
-.cards { display: flex; gap: 36px; align-items: stretch; }
-.cards .card { position: relative; padding-top: 70px; }
-.cards .badge { position: absolute; top: -34px; left: 36px; min-width: 72px; height: 72px; padding: 0 18px;
+.cards { display: flex; gap: var(--mark-gap); align-items: stretch; }
+.cards .card { position: relative; padding-top: 118px; }
+/* 番号はカードの内側に置く（縁にまたがると、カードの赤枠の線が番号にかかる） */
+.cards .badge { position: absolute; top: 28px; left: 36px; min-width: 72px; height: 72px; padding: 0 18px;
                 border-radius: 999px; display: flex; align-items: center; justify-content: center;
                 font-size: 40px; font-weight: 700; border: 3px solid; }
 
@@ -210,11 +215,11 @@ table.compare .weak { color: var(--muted); }
 .branch .q { background: #fff; border: 4px solid var(--ink-sub); border-radius: 22px; padding: 26px 50px;
              font-size: 52px; font-weight: 700; text-align: center; }
 .branch .stem { width: 4px; height: 50px; background: var(--ink-sub); }
-.branch .paths { display: flex; gap: 40px; width: 100%; border-top: 4px solid var(--ink-sub); }
+.branch .paths { display: flex; gap: var(--mark-gap); width: 100%; border-top: 4px solid var(--ink-sub); }
 .branch .path { flex: 1; display: flex; flex-direction: column; align-items: center; }
 .branch .path::before { content: ""; width: 4px; height: 46px; background: var(--ink-sub); }
 .branch .cond { font-size: 40px; font-weight: 700; padding: 6px 24px; border-radius: 999px; border: 3px solid;
-                margin-bottom: 18px; }
+                margin-bottom: var(--mark-gap); }
 .branch .leaf { width: 100%; flex: 1; background: #fff; border: 3px solid var(--line); border-radius: 22px;
                 padding: 26px 30px; text-align: center; display: flex; flex-direction: column; justify-content: center; }
 .branch .leaf b { font-size: 50px; line-height: 1.3; }
@@ -222,7 +227,7 @@ table.compare .weak { color: var(--muted); }
 .branch .paths.edge { border-top: 0; }
 
 /* ---- 7. たとえ（.analogy）: 身近なもの（左）と本題（右）を「≒」で並べ、対応（.map）を下に ------------ */
-.analogy { display: flex; align-items: stretch; gap: 30px; }
+.analogy { display: flex; align-items: stretch; gap: var(--mark-gap); }
 .analogy .side { flex: 1; background: #fff; border: 3px solid var(--line); border-radius: 22px; padding: 30px 40px;
                  display: flex; flex-direction: column; gap: 14px; }
 .analogy .side .tag { margin-bottom: 4px; }
