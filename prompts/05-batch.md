@@ -9,7 +9,7 @@
 2. 埋めた**答えのひな形**（[batch.md](../docs/guide/batch.md) の「答えのひな形」。区分の行を先頭に）
 3. テンプレート: `src\explainer_reel_kit\data\templates\storyboard.md` の中身（種別が explainer なら `src\explainer_reel_kit\data\templates\explainer.storyboard.md`）
 4. 見本: `samples\u-value\u-value.storyboard.md` と `samples\u-value\diagrams\s01_heat_paths.html` の中身（explainer なら `samples\window-condensation\window-condensation.storyboard.md` と、使う部品の見本 `samples\_parts\….html`。文脈が足りない AI では省く）
-5. 資料（区分が general のときだけ）
+5. 資料（区分が general のときだけ。ひな形の「正本」の欄に書いた、最新の正本だけ）
 
 **社外秘を含む・分からない材料は、クラウドの AI に貼らないでください**。この PC の中で動く AI（LM Studio・Ollama など）か、所属先が認めた AI だけに貼ります。
 
@@ -22,6 +22,8 @@
     「区分が general ではないので止まります。社外秘を含む材料は、この PC の中で動く AI か、所属先が認めた AI で進めてください。」
     （あなたがこの PC の中で動いている AI だと私が明言した場合だけ、confidential のまま続けてよい）
   - 区分を general に変えてよいのは私だけ。あなたから下げる提案はしない
+
+正本: ひな形の「正本」の欄に書いた資料・台本だけを使う。正本が書いていない・同じ資料の版が複数あってどれが最新か分からないときは、足りない欄として聞く。
 
 欄が足りないとき: 進められない欄（何を説明するか・資料）が空なら、足りない欄だけをまとめて 1 回聞く。それ以外の空欄は、あなたが決めて報告に書く。
 

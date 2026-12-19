@@ -28,6 +28,24 @@
 
 各手順書は「**AI に任せること**」と「**人が打つコマンド**」を分けて書いています。
 
+## 台本づくりと実行を別の環境に分けるとき
+
+台本づくり（AI との対話）と、`erkit` の実行（説明図・ナレーション・MP4）は、**なるべく同じ PC で通します**。どれが最新の台本か分からなくなるのを防ぐためです。
+どうしても分けるときは、次の 3 つを守ります。
+
+1. **正本の場所を 1 つに決める**（例: 実行する PC の `reels\<id>\`）。もう一方は写しとして扱う
+2. **渡すのは ZIP 1 つと sha256**。台本のフォルダ（台本・説明図の HTML・操作定義・`SOURCES.md`）を丸ごと ZIP にし、sha256 の値を一緒に渡す。受け取った側で値が同じか確かめてから展開する
+3. **直した台本は 1 か所に戻す**。実行する側で直したら、正本の場所に戻す。2 か所で同時に直さない
+
+```powershell
+cd $env:USERPROFILE\explainer-reel-kit
+Compress-Archive -Path reels\window-condensation -DestinationPath window-condensation.zip -Force
+Get-FileHash window-condensation.zip -Algorithm SHA256
+```
+
+受け取った側では、同じ `Get-FileHash` の値が渡された値と同じか確かめてから、`Expand-Archive -Path window-condensation.zip -DestinationPath reels` で展開します。
+社外秘の台本は、所属先のルールで認められた渡し方だけを使います（[confidentiality.md](confidentiality.md)）。
+
 ## 2 つの進め方
 
 - **段ごと**: 0〜7 の順に、各段の終わりで人が確かめます。初めて使うとき・題材が固まっていないときに

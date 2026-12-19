@@ -47,7 +47,7 @@ erkit check samples/u-value/u-value.storyboard.md
 erkit check --strict samples/u-value/u-value.storyboard.md
 ```
 
-（自分の台本のパスに変える。`erkit` は `.venv/Scripts/erkit` か `.venv/bin/erkit` に読み替える）
+（自分の台本のパスに変える。`erkit` は `.venv/Scripts/erkit` か `.venv/bin/erkit` に読み替える。起動しないときは `.venv/Scripts/python -m explainer_reel_kit`）
 
 - 終了コード 0 で `OK` → 表示の「区分」が人の決めた値か確かめる。`警告:` があれば直すか、直さない理由を人に伝える
 - 終了コード 1 で `NG` → 各行の `[schema]` `[recipe]` `[id]` `[image]` などを読んで直し、もう一度。**通るまで繰り返す**

@@ -38,6 +38,28 @@ if ($LASTEXITCODE -eq 0) { erkit make samples\u-value\u-value.storyboard.md --se
 
 仮想環境を有効にしていません。キットのフォルダで `.\.venv\Scripts\Activate.ps1` を実行するか、`.\erkit.ps1 doctor` のように `.\erkit.ps1` から呼びます。`.venv` が無ければ `install.ps1` をもう一度実行します。
 
+### `erkit` が「Access is denied」で動かない
+
+`erkit doctor` などを打つと「Access is denied」（アクセスが拒否されました）と出て、`erkit` が起動しない PC があります。原因は PC によって違います。
+`erkit` は `.venv\Scripts\erkit.exe` という小さな起動用のファイルです。これを使わずに、**仮想環境の Python から同じものを呼べます**。引数も終了コードも `erkit` と同じです。
+
+| 呼び方 | 使うとき |
+|---|---|
+| `.\erkit.ps1 doctor` | 仮想環境を有効にしていなくてよい。中で `.venv\Scripts\python.exe -m explainer_reel_kit` を呼ぶ |
+| `python -m explainer_reel_kit doctor` | 仮想環境を有効にした後（`.\.venv\Scripts\Activate.ps1`） |
+
+```powershell
+cd $env:USERPROFILE\explainer-reel-kit
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\.venv\Scripts\Activate.ps1
+python -m explainer_reel_kit doctor
+python -m explainer_reel_kit check samples\u-value\u-value.storyboard.md
+```
+
+- 手順書の `erkit` で始まるコマンドは、先頭の `erkit` を `python -m explainer_reel_kit` か `.\erkit.ps1` に置き換えれば、そのまま使えます（例 `erkit make samples\u-value\u-value.storyboard.md --dry-run` → `python -m explainer_reel_kit make samples\u-value\u-value.storyboard.md --dry-run`）
+- `install.ps1` の最後の確認（`erkit doctor`）と `.\erkit.ps1` は、はじめからこの呼び方です
+- Python 自体も起動できないときは、`.\erkit.ps1` は終了コード 1 で止まり、成功として終わりません。その PC で Python を使ってよいかは、PC の管理のルールに従ってください。保護を切ったり、警告を無条件に許可したりしないでください
+
 ## ffmpeg
 
 `ffmpeg / ffprobe` が `NG` のとき:
@@ -51,7 +73,7 @@ if ($LASTEXITCODE -eq 0) { erkit make samples\u-value\u-value.storyboard.md --se
 | 表示 | すること |
 |---|---|
 | `ENGINE_CONNECTION_FAILED`（接続できない） | AivisSpeech を起動する。起動直後は準備に少し時間がかかるので、数十秒待ってから `erkit voice list` |
-| 既定の声が無い | AivisSpeech の画面で声を入れるか、`erkit voice list` で選んだ style id を `config\kit.yaml` の `voice.speaker` に書く |
+| 既定の声が無い | [00-setup.md の「先に人がすること」](00-setup.md#先に人がすること)の 2 で入れる（ボタンで入らないときは、モデル管理の画面から URL を指定）。別の声を使うなら `erkit voice list` で選んだ style id を `config\kit.yaml` の `voice.speaker` に書く |
 | 上書きを止めた（終了コード 3） | ナレーションを書き換えた後。`--force` を付けて作り直す |
 | 社外秘の台本でエンジンの URL がこの PC の外 | エンジンをこの PC で動かす（`http://127.0.0.1:10101`）。区分を下げて回避しない |
 
