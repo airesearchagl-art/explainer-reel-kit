@@ -8,7 +8,8 @@
   3. Install the browser for capture and diagrams (python -m playwright install chromium).
      If that fails, continue and show how to use Microsoft Edge instead (--channel msedge).
   4. Copy config\*.example.yaml to config\*.yaml (existing files are never overwritten).
-  5. Run "erkit doctor" and show what is still missing.
+  5. Run "erkit doctor" (as ".venv\Scripts\python.exe -m explainer_reel_kit doctor",
+     so it works even where erkit.exe cannot start) and show what is still missing.
 
   This script does NOT install ffmpeg, AivisSpeech or PowerPoint. It only prints how to install them.
   Keep this file ASCII only (Windows PowerShell 5.1 reads files without a BOM as the system code page).
@@ -139,13 +140,23 @@ try {
 
     # ---- 5. Doctor
     Write-Step "5/5 erkit doctor"
-    $erkit = Join-Path $KitRoot ".venv\Scripts\erkit.exe"
+    # Call the kit through Python, not erkit.exe (erkit.exe may be blocked on some PCs).
     $doctorCode = 0
     if ($SkipDoctor) {
         Write-Note "skipped (-SkipDoctor)"
     } else {
-        & $erkit doctor
-        $doctorCode = $LASTEXITCODE
+        $global:LASTEXITCODE = $null
+        try {
+            & $venvPy -m explainer_reel_kit doctor
+            $doctorCode = $LASTEXITCODE
+        } catch {
+            Write-Warn ("Could not start Python in .venv: " + $_.Exception.Message)
+            $doctorCode = $null
+        }
+        if ($null -eq $doctorCode) {
+            Write-Warn "erkit doctor did not run. See docs\guide\troubleshooting.md (erkit does not start)."
+            $doctorCode = 1
+        }
     }
 
     Write-Host ""
@@ -160,11 +171,14 @@ try {
     Write-Note "  Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass"
     Write-Note "  .\.venv\Scripts\Activate.ps1"
     Write-Note "  erkit doctor"
+    Write-Note "If erkit does not start (for example Access is denied), use either of these instead:"
+    Write-Note "  .\erkit.ps1 doctor"
+    Write-Note "  python -m explainer_reel_kit doctor      (after Activate.ps1)"
     Write-Note "Try the sample (needs AivisSpeech running):"
     Write-Note "  erkit make samples\u-value\u-value.storyboard.md --serve samples\u-value\app"
     Write-Note "Guide: docs\guide\README.md"
     if ($doctorCode -ne 0) {
-        Write-Warn "erkit doctor found missing items (see the NG lines above). Install them, then run: erkit doctor"
+        Write-Warn "erkit doctor found missing items or did not run (see above). Fix them, then run: .\erkit.ps1 doctor"
     }
     # The kit itself is installed, so this script succeeds even if doctor reports missing software.
     exit 0
