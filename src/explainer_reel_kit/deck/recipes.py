@@ -46,15 +46,28 @@ def _fade(spid: int, dur: int, delay: int, text: bool, paragraph: int | None = N
     return Step([Effect("fade_in", spid, dur=dur, delay=delay, is_text_shape=text, paragraph=paragraph, anim_bg=anim_bg)])
 
 
-def _base_sequence(sh: SceneShapes, include_text: bool = True) -> list[Step]:
+def _base_sequence(sh: SceneShapes, include_text: bool = True) -> tuple[list[Step], int]:
+    """本体（見出し・画像・画面テキスト）の段。戻り値 (段, 次の段に足す待ち ms)。
+
+    画像（撮影画像・説明図）は**アニメーションせず、スライドが出た時から見せる**（シーンの始めに見出しだけが出て
+    画像の所が白い間をなくす）。
+    図形（撮影前の仮の枠・文字だけのカード）は今までどおりフェードインする（白い背景の上の灰色の枠なので白い間にならない）。
+    画像のフェードに使っていた時間（GAP＋IMAGE_FADE、見出しが無ければ LEAD_IN＋IMAGE_FADE）は待ちとして残し、
+    画面テキスト・枠・矢印が出る時刻は今までと同じにする（ナレーションの段落の時刻からずらさない）。
+    待ちは画面テキストの段の遅れに入れる。画面テキストが無ければ戻り値で返し、呼び出し側が次の段の遅れに足す。
+    """
     steps: list[Step] = []
+    pad = 0
     if sh.heading is not None:
         steps.append(_fade(sh.heading, FADE, LEAD_IN, True))
-    if sh.image is not None:
-        steps.append(_fade(sh.image, IMAGE_FADE, GAP if steps else LEAD_IN, sh.image_is_shape))
+    if sh.image is not None and sh.image_is_shape:
+        steps.append(_fade(sh.image, IMAGE_FADE, GAP if steps else LEAD_IN, True))
+    elif sh.image is not None:
+        pad = (GAP if steps else LEAD_IN) + IMAGE_FADE
     if include_text and sh.text is not None:
-        steps.append(_fade(sh.text, FADE, GAP, True))
-    return steps
+        steps.append(_fade(sh.text, FADE, GAP + pad, True))
+        pad = 0
+    return steps, pad
 
 
 def box_targets(n: int, base_end_ms: int, adv_ms: int | None, cue_ms: list[int] | None = None) -> list[int]:
@@ -74,7 +87,10 @@ def box_targets(n: int, base_end_ms: int, adv_ms: int | None, cue_ms: list[int] 
 
 
 def _box_steps(boxes: list[int], base_end_ms: int, targets: list[int]) -> list[Step]:
-    """枠を順に出す。2 つ目以降は前の枠を消してから出す。"""
+    """枠を順に出す。2 つ目以降は前の枠を消してから出す。
+
+    base_end_ms は、この段が始まる実際の時刻（それまでの段の長さの合計。本体の待ちは含めない）。
+    """
     steps: list[Step] = []
     cursor = base_end_ms
     prev: int | None = None
@@ -105,30 +121,31 @@ def scene_steps(recipe: str, sh: SceneShapes, params: dict[str, Any], slide_w: i
     cue_ms: ナレーションの分割ごとの開始時刻（スライド開始からの ms）。分かるときだけ
     """
     if recipe == "fade_sequence":
-        return _base_sequence(sh), False
+        return _base_sequence(sh)[0], False
 
     if recipe == "highlight_box":
-        steps = _base_sequence(sh)
+        steps, pad = _base_sequence(sh)
         boxes = sh.boxes or ([sh.box] if sh.box is not None else [])
         if boxes:
-            base_end = sum(s.length for s in steps)
-            steps += _box_steps(boxes, base_end, box_targets(len(boxes), base_end, adv_ms, cue_ms))
+            played = sum(s.length for s in steps)
+            base_end = played + pad   # 枠の時刻は、画像がフェードしていたときと同じ基準で決める
+            steps += _box_steps(boxes, played, box_targets(len(boxes), base_end, adv_ms, cue_ms))
         return steps, False
 
     if recipe == "arrow_move":
-        steps = _base_sequence(sh)
+        steps, pad = _base_sequence(sh)
         if sh.arrow is not None:
             dx, dy = arrow_delta
-            steps.append(_fade(sh.arrow, ARROW_FADE, GAP, True, anim_bg=True))
+            steps.append(_fade(sh.arrow, ARROW_FADE, GAP + pad, True, anim_bg=True))
             steps.append(Step([Effect("motion", sh.arrow, dur=ARROW_MOVE, delay=0, dx=dx, dy=dy,
                                       is_text_shape=True, anim_bg=True)]))
         return steps, False
 
     if recipe == "text_build":
-        steps = _base_sequence(sh, include_text=False)
+        steps, pad = _base_sequence(sh, include_text=False)
         if sh.text is not None:
             for i in range(max(sh.text_paragraphs, 1)):
-                steps.append(_fade(sh.text, FADE, GAP, True, paragraph=i))
+                steps.append(_fade(sh.text, FADE, GAP + (pad if i == 0 else 0), True, paragraph=i))
         return steps, False
 
     if recipe == "morph_transition":

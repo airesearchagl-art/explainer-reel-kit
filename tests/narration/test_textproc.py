@@ -293,3 +293,42 @@ def test_alnum_surface_not_inside_longer_alnum():
     assert d.apply("A3用紙とA3、A30とSA3") == "エーサンヨウシとエーサン、A30とSA3"
     assert d.apply("B1Fの機械室とB1判") == "B1Fの機械室とビーイチ判"
     assert d.apply("A3。") == "エーサン。"
+
+
+# -- 法規の「日影（にちえい）」（KA-09。単独の語で登録する: Human の決定、2026-12-18） --------------------------
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("日影規制", "ニチエイ規制"),
+        ("日影図", "ニチエイ図"),          # 図 は漢字のまま（カナだけの ニチエイズ は ニチエ/イズ と切れて読まれた）
+        ("日影時間", "ニチエイ時間"),
+        ("等時間日影図", "等時間ニチエイ図"),
+        ("冬至日の日影図を描きます。", "トウジビのニチエイ図を描きます。"),
+        ("日影規制の対象かを確かめます。", "ニチエイ規制の対象かを確かめます。"),
+    ],
+)
+def test_architecture_dictionary_reads_shadow_regulation_as_nichiei(text, expected):
+    d = PronunciationDictionary.load(DEFAULT_PRONUNCIATION_PATH)
+    assert d.entries["日影"] == "ニチエイ"
+    assert "ニチエイズ" not in d.entries.values()
+    assert d.apply(text) == expected
+
+
+def test_shadow_reading_does_not_change_without_the_dictionary(tmp_path):
+    """建築の辞書を選ばない台本（既定）では「日影」をそのまま合成に渡す（エンジンの読みのまま）。"""
+    from explainer_reel_kit.config import KitConfig
+    from explainer_reel_kit.narration.dictionaries import load_dictionaries
+
+    merged, paths = load_dictionaries(KitConfig().dictionaries, tmp_path)
+    assert paths == []
+    for text in ("日影規制", "日影図", "日影の移動"):
+        assert merged.apply(text) == text
+
+
+def test_regulation_terms_are_listed_for_kana():
+    """法規・計画の用語は置換せず、erkit voice kana の一覧に出す（check_terms）。"""
+    d = PronunciationDictionary.load(DEFAULT_PRONUNCIATION_PATH)
+    for term in ("容積率", "天空率", "斜線制限", "延べ面積", "建蔽率", "用途地域"):
+        assert term in d.check_terms and term not in d.entries
