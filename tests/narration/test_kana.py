@@ -10,6 +10,7 @@ from explainer_reel_kit.narration.kana import (
     SourceText,
     build_report,
     collect_terms,
+    collect_unknown_terms,
     load_storyboard_texts,
     reading_of,
 )
@@ -128,7 +129,9 @@ def test_report_shows_raw_and_dictionary_readings(client, engine):
     assert "竪框" not in report
     assert "speaker: 888753760 Test Speaker / ノーマル" in report
     sent = engine.synthesized_texts()
-    assert sent == ["建具", "タテグ", "意匠境界"]  # nothing synthesized, only /audio_query
+    # 辞書の語のあと、辞書に無い漢字の語（全体）も読みを聞く
+    assert sent == ["建具", "タテグ", "意匠境界", "全体"]  # nothing synthesized, only /audio_query
+    assert "| 全体 | 全体 | 1 | a.json:s01 |" in report
     assert "/synthesis" not in engine.paths()
 
 
@@ -218,3 +221,50 @@ def test_check_term_containing_a_dictionary_word_shows_both(client):
     d = PronunciationDictionary({"PowerPoint": "パワーポイント"}, ["PowerPoint 2024"])
     report = build_report([SourceText("a", "intro", "PowerPoint 2024 の Windows 版")], d, client, speaker=888753760)
     assert "| PowerPoint 2024 | 確認のみ | — | PowerPoint 2024 | パワーポイント 2024 | 1 | a:intro |" in report
+
+
+# -- 辞書に無い漢字の語（KA-10） ------------------------------------------------------------
+
+
+SHADOW = [
+    SourceText("r", "s01", "冬至日の日影を確かめます。日影の時間は、日影図で見ます。"),
+    SourceText("r", "s02", "延べ面積と日影規制。"),
+]
+
+
+def test_unknown_terms_list_shadow_when_not_in_dictionary():
+    """「日影」が辞書に無いと、一覧に出る（日影図・日影規制も、それぞれの語として出る）。"""
+    empty = PronunciationDictionary({}, [])
+    rows = collect_unknown_terms(SHADOW, empty)
+    assert [(r.term, r.occurrences, r.items) for r in rows] == [
+        ("冬至日", 1, ["r:s01"]), ("日影", 2, ["r:s01"]), ("時間", 1, ["r:s01"]), ("日影図", 1, ["r:s01"]),
+        ("面積", 1, ["r:s02"]), ("日影規制", 1, ["r:s02"]),   # 延べ面積 は送り仮名で切れ、1 字の 延 は出ない
+    ]
+
+
+def test_unknown_terms_skip_dictionary_words_and_words_containing_them():
+    d = PronunciationDictionary({"日影": "ニチエイ"}, ["延べ面積", "冬至日"])
+    rows = collect_unknown_terms(SHADOW, d)
+    # 日影（entries）・冬至日（check_terms）と、延べ面積 の一部の 面積 は出ない。
+    # 日影図・日影規制 も出ず、辞書の語を除いた残り（2 字以上の 規制）だけが語として出る
+    assert [r.term for r in rows] == ["時間", "規制"]
+    assert all(r.term != "日影" for r in rows)
+
+
+def test_unknown_terms_ignore_single_kanji_and_kana():
+    rows = collect_unknown_terms([SourceText("r", "s01", "図を見る。ニチエイ図。")], PronunciationDictionary({}, []))
+    assert rows == []
+
+
+def test_report_lists_shadow_with_engine_reading(client, engine):
+    report = build_report(SHADOW[:1], PronunciationDictionary({}, []), client, speaker=888753760)
+    assert "## 辞書に無い漢字の語（読みを確かめる候補）" in report
+    assert "| 日影 | 日影 | 2 | r:s01 |" in report     # the fake engine echoes the text back as the reading
+    assert "日影" in engine.synthesized_texts()
+    assert "/synthesis" not in engine.paths()
+
+
+def test_report_says_none_when_every_word_is_known(client):
+    texts = [SourceText("r", "s01", "建具の枠。")]
+    report = build_report(texts, DICT, client, speaker=888753760)
+    assert "辞書の entries にも check_terms にも無いもの 0 語" in report and "（ありません）" in report

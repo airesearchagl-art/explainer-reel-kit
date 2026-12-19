@@ -171,10 +171,13 @@ def _cmd_check(args) -> int:
         rep = sb.validate_file(path)
         level = "-"
         kind = None
+        guess = None
         try:
             doc = sb.load_storyboard(path)
             level = sb.confidentiality(doc)
             kind = (doc.get("reel") or {}).get("kind")
+            from .storyboard.duration import estimate
+            guess = estimate(doc)
         except Exception:  # 読めない台本は validate_file がエラーとして報告している
             pass
         bad = bool(rep.errors) or (args.strict and bool(rep.warnings))
@@ -183,6 +186,8 @@ def _cmd_check(args) -> int:
         if not (args.quiet and not bad):
             if kind in sb.KIND_LABELS:
                 print(f"  種別: {kind}（{sb.KIND_LABELS[kind]}）")
+            if guess is not None:   # 見込みだけ。合否には入れない
+                print(f"  {guess.line()}")
             for e in rep.errors:
                 print(f"  エラー: {e}")
             for w in rep.warnings:

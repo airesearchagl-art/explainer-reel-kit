@@ -524,6 +524,10 @@ class Maker:
                       "ブラウザ・操作定義・音声合成エンジンと声・PowerPoint・ffmpeg のうち、残りの段に要るもの")))
             for line in self.plan_lines(stages):
                 self.log(line)
+            from ..storyboard.duration import estimate
+            guess = estimate(self.doc)
+            if guess is not None:   # 見込みだけ。合否には入れない
+                self.log(f"  {guess.line()}")
             return MakeResult("dry_run", None)
 
         missing, prereq = [], {}

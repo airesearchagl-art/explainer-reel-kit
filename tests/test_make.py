@@ -181,6 +181,7 @@ def test_dry_run_creates_nothing(tmp_path, capsys):
     for name in STAGES:
         assert f"{name}（" in out
     assert "省略: Windows 以外" in out and "hello_kit.pptx" in out
+    assert "尺の見込み: 約 " in out and "合否には入れない" in out   # 見込みだけ（KA-10）
 
 
 def test_dry_run_from_stage(tmp_path, capsys):
