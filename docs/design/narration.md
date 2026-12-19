@@ -26,7 +26,7 @@ erkit voice review <台本> --run <erkit make の出力フォルダ>            
 
 ## 既定の声とクレジット
 
-- 既定の声は AivisSpeech の「ほのか / ノーマル」（style id `808373280`、ACML 1.0。商用も可・クレジット表記は任意）
+- 既定の声は AivisSpeech の「ほのか / ノーマル」（style id `808373280`、ACML 1.0。商用も可。クレジットの表記はライセンスでは任意だが、モデルのページで作者が表記を頼んでいる。書くなら `voice.credits` に。手順書 [00-setup.md](../guide/00-setup.md) の「声のライセンスを確かめる」の 4）
 - エンジンに既定の声が無いときは、`erkit voice list` が注意を出し、`erkit voice synth` は入っている声の一覧を出して止まる。声を入れるか、一覧から選んで `config/kit.yaml` の `voice.speaker` か `--speaker` で指定する
 - 声のライセンスはモデルごとに確かめる（[THIRD_PARTY.md](../../THIRD_PARTY.md)）。クレジットが必要な声は、`config/kit.yaml` の `voice.credits` に名前・文言・style id を書く。台本からの合成のときに、その声なら `erkit deck` に付ける `--credit` を表示する
 

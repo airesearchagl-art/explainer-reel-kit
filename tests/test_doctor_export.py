@@ -40,6 +40,25 @@ def test_doctor_reports_missing_things_with_hints(tmp_path, capsys, monkeypatch)
     assert "キットは自動では入れません" in out
 
 
+def test_doctor_engine_hint_points_to_setup_guide(tmp_path, capsys, monkeypatch):
+    """エンジンにつながらないとき、「音声合成エンジン」の行の案内に手順書の節が出る（「既定の声」の行の案内とは別）。"""
+    monkeypatch.setenv("ERKIT_OUTPUT_ROOT", str(tmp_path / "o"))
+    code = doctor.main(["--skip-browser", "--engine-url", "http://127.0.0.1:1", "--json"],
+                       transport=_down, platform="linux")
+    assert code == 1
+    rows = {c["key"]: c for c in json.loads(capsys.readouterr().out)["checks"]}
+    assert rows["engine"]["name"] == "音声合成エンジン" and rows["engine"]["status"] == "fail"
+    assert "docs/guide/00-setup.md の「先に人がすること」" in rows["engine"]["hint"]
+    assert "aivis-project.com" in rows["engine"]["hint"]
+    # 既定の声の行は、つながらないので確かめず（--）、声の案内は出さない
+    assert rows["voice"]["status"] != "fail" and "voice.speaker" not in (rows["voice"].get("hint") or "")
+    # 表の形でも、音声合成エンジンの行の下に出る
+    doctor.main(["--skip-browser", "--engine-url", "http://127.0.0.1:1"], transport=_down, platform="linux")
+    out = capsys.readouterr().out
+    engine_block = out.split("NG   音声合成エンジン", 1)[1].split("\n--   既定の声", 1)[0]
+    assert "docs/guide/00-setup.md の「先に人がすること」" in engine_block
+
+
 def _down(method, url, headers, body, timeout):
     from explainer_reel_kit.narration.tts.aivisspeech import TransportConnectionError
 

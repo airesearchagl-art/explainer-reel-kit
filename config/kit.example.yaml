@@ -11,9 +11,9 @@ captures_root: ""
 voice:
   engine: aivisspeech          # 音声合成エンジン（いまは aivisspeech）
   url: ""                      # 空ならエンジンの既定（AivisSpeech は http://127.0.0.1:10101）
-  speaker: 808373280           # 既定の声: ほのか / ノーマル（ACML 1.0、クレジット任意）。erkit voice list で一覧
+  speaker: 808373280           # 既定の声: ほのか / ノーマル（ACML 1.0。表記はライセンスでは任意だが、モデルのページで作者が頼んでいる）。erkit voice list で一覧
   dictionaries: []             # 読み辞書。既定では使わない。建築の台本なら [architecture]（dictionaries/architecture.yaml）
-  credits: []                  # クレジットの表記が必要な声（下の例）。ACML 1.0 の声は書かなくてよい
+  credits: []                  # クレジットの表記が必要な声・頼まれている声（下の例）。ほのかも作者が表記を頼んでいる（docs/guide/00-setup.md の「声のライセンスを確かめる」の 4）
   # credits:
   #   - name: 声の名前
   #     credit: 動画に出す名前（最後のスライドに「ナレーション音声: <credit>」と出る）
