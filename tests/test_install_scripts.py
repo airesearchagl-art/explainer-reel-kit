@@ -143,13 +143,19 @@ def test_erkit_ps1_when_python_cannot_start(tmp_path):
 
 @pytest.mark.skipif(sys.platform != "win32" or _powershell() is None, reason="Windows だけ（ジャンクションを使う）")
 def test_erkit_ps1_passes_exit_codes_without_erkit_exe(tmp_path):
-    """erkit.exe を使わずに動き、終了コードをそのまま返す（0 と 1）。.venv\\Scripts を、テストを動かしている
-    Python のフォルダへのジャンクションにする（キットはその Python に入っている）。"""
+    """erkit.exe を使わずに動き、終了コードをそのまま返す（0 と 1）。テストを動かしている Python（キットはその
+    Python に入っている）へのジャンクションで .venv を作る。仮想環境の中で流すときは .venv を仮想環境のフォルダごと
+    （pyvenv.cfg と Lib もそろう）、仮想環境の外では .venv\\Scripts を Python のフォルダにつなぐ。"""
     copy = tmp_path / "erkit.ps1"
     shutil.copy(ROOT / "erkit.ps1", copy)
-    (tmp_path / ".venv").mkdir()
     link = tmp_path / ".venv" / "Scripts"
-    subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(Path(sys.executable).parent)],
+    if sys.prefix != sys.base_prefix:
+        # 仮想環境の中: pyvenv.cfg と Lib もそろうように、フォルダごとつなぐ
+        junction, target = tmp_path / ".venv", Path(sys.prefix)
+    else:
+        (tmp_path / ".venv").mkdir()
+        junction, target = link, Path(sys.executable).parent
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(junction), str(target)],
                    check=True, capture_output=True)
     if not (link / "python.exe").exists():
         pytest.skip("テストの Python のフォルダに python.exe が無い")
