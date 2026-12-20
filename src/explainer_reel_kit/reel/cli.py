@@ -20,7 +20,8 @@ HELP = "台本から MP4 までを通しで作る（撮影 → 説明図 → ナ
 def configure(p: argparse.ArgumentParser) -> argparse.ArgumentParser:
     p.add_argument("storyboard", type=Path, metavar="台本", help=".storyboard.md / .json")
     p.add_argument("--from", dest="from_stage", choices=ALL_STAGES, metavar="段",
-                   help="この段から再開する（" + " / ".join(STAGES) + "。interactive は verify も）。前回の出力フォルダを使う")
+                   help="この段から再開する（" + " / ".join(STAGES) + "。interactive は verify も）。前回の出力フォルダを使う。"
+                        "clips は動画クリップを重ね直す")
     p.add_argument("--render-mode", choices=RENDER_MODES, metavar="作り方",
                    help="映像の作り方（" + " / ".join(RENDER_MODES) + "）。台本の reel.render_mode より優先。"
                         "interactive は PowerPoint を使わずにコード描画で MP4 まで作る（字幕・SRT・検証つき）")
@@ -56,6 +57,75 @@ def configure(p: argparse.ArgumentParser) -> argparse.ArgumentParser:
 
 def register(sub) -> None:
     configure(sub.add_parser("make", help=HELP, description=HELP))
+    configure_clips(sub.add_parser("clips", help=CLIPS_HELP, description=CLIPS_HELP))
+
+
+# ---------------------------------------------------------------- erkit clips
+
+CLIPS_HELP = "動画クリップ（clips/<reel id>.yaml）の 1 コマの画像を作る（erkit make が動画を重ねるシーンの画像）"
+
+
+def configure_clips(p: argparse.ArgumentParser) -> argparse.ArgumentParser:
+    sub = p.add_subparsers(dest="clips_command", metavar="コマンド")
+    sub.required = True
+    q = sub.add_parser("poster", help="動画の 1 コマを、台本のそのシーンの image.ref に PNG で書く",
+                       description="動画の 1 コマを、台本のそのシーンの image.ref に PNG で書く。動画の sha256 も表示する。"
+                                   "終了コード: 0 できた / 1 ffmpeg が無い・取り出せない / 2 台本・定義の誤り")
+    q.add_argument("storyboard", type=Path, metavar="台本", help=".storyboard.md / .json")
+    q.add_argument("--scene", required=True, metavar="id", help="シーンの id（clips/<reel id>.yaml に書いたもの）")
+    q.add_argument("--at", type=float, metavar="秒", help="動画の中の秒（既定: 定義の start）")
+    q.add_argument("--force", action="store_true", help="画像が既にあっても上書きする")
+    q.add_argument("--ffmpeg", default="ffmpeg", help=argparse.SUPPRESS)
+    q.add_argument("--ffprobe", default="ffprobe", help=argparse.SUPPRESS)
+    q.set_defaults(func=run_poster)
+    return p
+
+
+def run_poster(args) -> int:
+    from .. import storyboard as sb
+    from . import clips as cl
+
+    try:
+        doc = sb.load_storyboard(args.storyboard)
+    except Exception as e:  # 読めない台本
+        print(f"エラー: 台本を読めません: {args.storyboard}: {e}", file=sys.stderr)
+        return 2
+    defn = cl.definition_path(args.storyboard, doc["reel"]["id"])
+    if not defn.is_file():
+        print(f"エラー: 動画クリップの定義がありません: {defn}", file=sys.stderr)
+        return 2
+    try:
+        specs = [c for c in cl.load_definition(defn) if c.scene == args.scene]
+        if not specs:
+            raise cl.ClipsError(f"{defn.name} に scenes.{args.scene} がありません")
+        cl.check_definition(specs, doc, confidential=sb.confidentiality(doc) != sb.GENERAL)
+        sc = next(s for s in doc["scenes"] if s["id"] == args.scene)
+        cl.check_media(specs, args.ffprobe)
+    except cl.ClipsError as e:
+        print(f"エラー: {e}", file=sys.stderr)
+        return e.exit_code
+    c = specs[0]
+    at = c.start if args.at is None else args.at
+    if not (0 <= at < (c.duration or 0)):
+        print(f"エラー: --at（{at} 秒）が動画の長さ（{c.duration} 秒）の外です", file=sys.stderr)
+        return 2
+    out = Path(args.storyboard).resolve().parent / sc["image"]["ref"]
+    if out.exists() and not args.force:
+        print(f"エラー: 画像が既にあります（上書きするなら --force）: {out}", file=sys.stderr)
+        return 2
+    if out.suffix.lower() != ".png":
+        print(f"エラー: image.ref は .png にしてください: {sc['image']['ref']}", file=sys.stderr)
+        return 2
+    try:
+        cl.extract_poster(c.path, at, out, ffmpeg=args.ffmpeg)
+    except (cl.ClipsError, OSError) as e:
+        print(f"エラー: {e}", file=sys.stderr)
+        return 1
+    print(f"1 コマ（{at:g} 秒）: {out}")
+    print(f"動画: {c.path}（{c.duration:g} 秒、{c.width}×{c.height}）")
+    print(f"sha256: {cl.sha256_of(c.path)}（定義の scenes.{c.scene}.sha256 に書くと、差し替えに気づけます）")
+    print(f"区分の表示: {sc['image'].get('label')}（実際に撮った動画は 実キャプチャ、CG などは 説明用再構成図）")
+    return 0
 
 
 def options_from_args(args) -> MakeOptions:
@@ -101,4 +171,5 @@ def main(argv: list[str] | None = None, **kw) -> int:
     return run(args, **kw)
 
 
-__all__ = ["ALL_STAGES", "STAGES", "STAGE_TITLES", "configure", "main", "register", "run"]
+__all__ = ["ALL_STAGES", "CLIPS_HELP", "STAGES", "STAGE_TITLES", "configure", "configure_clips", "main", "register",
+           "run", "run_poster"]

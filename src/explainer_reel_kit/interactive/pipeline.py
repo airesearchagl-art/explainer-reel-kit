@@ -345,7 +345,8 @@ VERIFY_KEYS = ("probe", "decode", "audio", "subtitles", "frame_compare", "screen
 
 
 def verify_storyboard(out_dir: Path, stem: str, scenes_dir: Path | None = None, *, storyboard: Path | None = None,
-                      ffmpeg: str = "ffmpeg", ffprobe: str = "ffprobe", log: Log = print) -> dict[str, Any]:
+                      ffmpeg: str = "ffmpeg", ffprobe: str = "ffprobe", log: Log = print,
+                      clips: Sequence[Mapping[str, Any]] | None = None) -> dict[str, Any]:
     """出来上がった MP4（``<stem>.mp4``）を検証する。音声の正本は無いので audio は省く。止めない（例外を投げない）。
 
     読むもの: ``<stem>.mp4``・``<stem>.srt``（あれば照合）・``work/render-timeline.json``・``work/pauses.json``・場面コード、
@@ -354,6 +355,7 @@ def verify_storyboard(out_dir: Path, stem: str, scenes_dir: Path | None = None, 
     ``checks/ffprobe.json``。
     戻り値（run.json の ``stages`` に残す）: status（ok / needs_review / failed）・ok・failed（要確認の手順）・
     config・result・report。make は ok でなければ警告にする（MP4 は残す）。
+    clips: 動画クリップを重ねたシーン（erkit make の段 clips の記録）。その区間の画像の枠は比べず、場面の文字は走査しない。
     """
     from . import engine
     from . import render as irender
@@ -372,7 +374,8 @@ def verify_storyboard(out_dir: Path, stem: str, scenes_dir: Path | None = None, 
         project = irender.Project(timeline=paths.render_timeline, scenes_dir=scenes_dir, pauses=paths.pauses,
                                   asset_roots=roots)
         ver = Verifier(irender.Renderer(project), paths.final_mp4, paths.checks, config=load_config(cfg_path),
-                       config_dir=cfg_path.parent if cfg_path else None, ffmpeg=ffmpeg, ffprobe=ffprobe, log=log)
+                       config_dir=cfg_path.parent if cfg_path else None, ffmpeg=ffmpeg, ffprobe=ffprobe, log=log,
+                       clips=[dict(c) for c in clips] if clips else None)
         d = ver.run()
     except (VerifyError, SceneError, TimelineError, LayoutError, irender.RenderError, OSError,
             subprocess.SubprocessError, ValueError) as e:

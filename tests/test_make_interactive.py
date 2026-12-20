@@ -172,7 +172,9 @@ def test_sample_makes_mp4_without_powerpoint_and_verify_passes(built):
     assert abs(ffprobe_sec(mp4, "v:0") - ffprobe_sec(mp4, "a:0")) <= 0.2
     # PowerPoint の書き出しは一度も呼ばれない（Hooks の exporter も、export/ の PowerShell も）
     assert built["exporter_calls"] == []
-    assert [n for n in INTERACTIVE_STAGES if run["stages"][n]["status"] == "ok"] == list(INTERACTIVE_STAGES)
+    assert [n for n in INTERACTIVE_STAGES if run["stages"][n]["status"] == "ok"] == \
+        [n for n in INTERACTIVE_STAGES if n != "clips"]
+    assert run["stages"]["clips"]["status"] == "skipped"   # 動画クリップの定義が無い
     exp = run["stages"]["export"]
     assert exp["how"] == "interactive" and "PowerPoint を使わない" in exp["title"]
     assert exp["network"].startswith("使わない") and exp["srt"] == str(srt)
@@ -268,8 +270,11 @@ def test_dry_run_shows_the_interactive_stages(tmp_path, capsys):
     assert res.status == "dry_run" and not (tmp_path / "out").exists()
     out = capsys.readouterr().out
     assert "映像の作り方: interactive（--render-mode）" in out
-    assert "6. export（書き出し（コード描画。PowerPoint を使わない））" in out and "8. verify（検証（interactive））" in out
-    assert "u_value.srt" in out and "検証結果.md" in out and "省略" not in out
+    assert "6. export（書き出し（コード描画。PowerPoint を使わない））" in out and "9. verify（検証（interactive））" in out
+    assert "u_value.srt" in out and "検証結果.md" in out
+    # 省くのは動画クリップの段だけ（定義が無い）。ほかの段は省かない
+    assert [ln for ln in out.splitlines() if "省略" in ln] == \
+        ["  7. clips（動画クリップを重ねる） — 省略: 動画クリップの定義が無い（clips/u-value.yaml）"]
     assert "scenes.yaml を合成の前に確かめました" in out
 
 

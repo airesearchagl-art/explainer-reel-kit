@@ -11,6 +11,9 @@ dist/
 # 生成物は commit しない（動画・音声・スライド・撮影画像・説明図の出力）
 *.mp4
 *.mov
+*.mkv
+*.webm
+*.m4v
 *.wav
 *.pptx
 captures/

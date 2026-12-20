@@ -21,6 +21,7 @@
 | `voice` | ナレーションの WAV と durations.json | 同じ（`--reuse-run`・`slot_sec` も同じ） |
 | `deck` | .pptx（python-pptx） | 同じ。.pptx のスライドの時刻が場面の境界と音声の位置の正本 |
 | `export` | PowerPoint で無音 MP4 | **コード描画**で無音 MP4・中間データ・SRT |
+| `clips` | 動画クリップを画像の枠に重ねる（deck が記録した画像の位置） | 同じ（画像の枠は既定の場面の `fit_box`。画像のフェードが終わってから重ねる）。場面の指定のあるシーンには入れられない（[clips.md](clips.md)） |
 | `mux` | ナレーションを重ねる（音量そろえ・Morph の伸びの補正） | ナレーションを重ねる（音量そろえ。Morph の補正はしない） |
 | `verify` | — | 出来上がった MP4 の検証（要確認でも止めない） |
 
@@ -184,6 +185,10 @@ scenes:
 | subs | 全フレームの字幕の帯を調べ、字幕の表示フレームが cues と一致。MP4 の隣の SRT とも照合 |
 | frames | 字幕・場面の切り替わりの前後のフレームを MP4 から取り出し、描画結果と画素で比べる |
 | text | 画面の文字を集め、`verify.yaml` の禁止語と照合 |
+
+動画クリップを重ねたシーン（`run.json` の `stages.clips.scenes`）は、その区間について次のように扱います（[clips.md](clips.md)）:
+- frames: 画像の枠の中は、描いた絵ではなく動画なので比べない（描いた絵の枠の中を MP4 の同じ所で置き換えてから比べる。枠の外の見出し・区分の表示・字幕は比べる）
+- text: 場面の文字を数えない（動画の中の文字は確かめていない、と `検証結果.md` に書く）。字幕は数える
 
 `verify.yaml` は場面コードのフォルダかその親に置きます（無くてもよい。書き方は `interactive/verify.py` の先頭）。題材の固有の語は公開のリポジトリに入れません。
 `erkit make` は要確認でも止めず（終了コード 0）、`run.json` の `stages.verify`（`stage_status` は `needs_review`）と `warnings` に残します。
