@@ -204,8 +204,9 @@ table.compare .weak { color: var(--muted); }
 
 /* ---- 5. カード（.cards）: 2〜4 枚を並べる。既存の .card に番号（.badge）を付ける ---------------------- */
 .cards { display: flex; gap: var(--mark-gap); align-items: stretch; }
-.cards .card { position: relative; padding-top: 118px; }
-/* 番号はカードの内側に置く（縁にまたがると、カードの赤枠の線が番号にかかる） */
+.cards .card { position: relative; padding-top: 70px; }
+/* 番号はカードの内側に置く（縁にまたがると、カードの赤枠の線が番号にかかる）。上の余白を広げるのは番号のあるカードだけ */
+.cards .card:has(> .badge) { padding-top: 118px; }
 .cards .badge { position: absolute; top: 28px; left: 36px; min-width: 72px; height: 72px; padding: 0 18px;
                 border-radius: 999px; display: flex; align-items: center; justify-content: center;
                 font-size: 40px; font-weight: 700; border: 3px solid; }

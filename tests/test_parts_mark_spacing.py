@@ -154,3 +154,26 @@ def test_diagram_md_explains_pad_for_touching_parts():
     for rule in ALLOWED.values():
         if rule.get("doc"):
             assert rule["doc"] in doc, rule["doc"]
+
+
+
+@pytest.mark.parametrize("html,expected", [
+    ("samples/_parts/cards.html", "118px"),                                  # 番号あり
+    ("samples/window-condensation/diagrams/s03_conditions.html", "118px"),
+    ("samples/window-condensation/diagrams/s04_moisture.html", "70px"),    # 番号なし
+])
+def test_card_top_padding_only_grows_with_badge(browser_opts, html, expected):
+    """番号（.badge）のあるカードだけ上の余白を 118px に広げ、番号の無いカードは 70px のまま。"""
+    from explainer_reel_kit import browser as br
+
+    with br.sync_playwright() as pw:
+        b = br.launch(pw, browser_opts["channel"])
+        try:
+            pg = b.new_page(viewport={"width": W, "height": H})
+            pg.goto((ROOT / html).resolve().as_uri())
+            pg.evaluate("() => document.fonts.ready.then(() => true)")
+            got = pg.evaluate("""() => [...document.querySelectorAll('.cards .card')].map(c =>
+                [getComputedStyle(c).paddingTop, Math.round(c.getBoundingClientRect().height)])""")
+        finally:
+            b.close()
+    assert got and all(g[0] == expected for g in got), got
