@@ -879,15 +879,17 @@ class Maker:
         out = self.work / f"{self.stem}.clips.mp4"
         if not base.is_file():
             raise StageFailed("clips", f"無音 MP4 がありません: {base}（--from export で書き出しから）")
-        try:
-            dur, w, h, _ = clips_mod.probe_video(self.o.ffprobe, base)
+        deck = (self.run.get("stages") or {}).get("deck") or {}
+        pptx = self.out_dir / f"{self.stem}.pptx"
+
+        def frames(video_sec, fps, size):
             if self.interactive:
-                times, rects = clips_mod.interactive_layout(self.work / "render-timeline.json", (w, h))
-            else:
-                deck = (self.run.get("stages") or {}).get("deck") or {}
-                times = clips_mod.slides_intervals(self.out_dir / f"{self.stem}.pptx", slide_ids(self.doc), dur)
-                rects = clips_mod.slides_rects(deck.get("image_rects") or {}, (w, h))
-            res = clips_mod.run_clips(base, out, specs, times=times, rects=rects, ffmpeg=self.o.ffmpeg,
+                return clips_mod.interactive_layout(self.work / "render-timeline.json", size)
+            return (clips_mod.slides_frames(pptx, slide_ids(self.doc), video_sec, fps),
+                    clips_mod.slides_rects(deck.get("image_rects") or {}, size))
+
+        try:
+            res = clips_mod.run_clips(base, out, specs, frames=frames, ffmpeg=self.o.ffmpeg,
                                       ffprobe=self.o.ffprobe, record=self.work / "clips.json")
         except clips_mod.ClipsError as e:
             raise StageFailed("clips", str(e), e.exit_code) from e

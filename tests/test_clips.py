@@ -184,25 +184,33 @@ def _spec(start=0.0, end=10.0):
 
 
 def test_plan_holds_the_last_frame_when_the_clip_is_short():
-    [p], warns, info = cl.plan([_spec(0, 4)], {"s03": (10.0, 16.0)}, {"s03": (10, 20, 300, 200)})
+    [p], warns, info = cl.plan([_spec(0, 4)], {"s03": (300, 480)}, {"s03": (10, 20, 300, 200)}, 30)
+    assert (p.f0, p.f1, p.t0, p.t1) == (300, 480, 10.0, 16.0)
     assert (p.use_sec, p.hold_sec, p.cut_sec) == (4.0, 2.0, 0.0) and warns == []
     assert "最後のコマで 2.00 秒止めました" in info[0]
 
 
 def test_plan_cuts_at_the_scene_end_when_the_clip_is_long():
-    [p], warns, _ = cl.plan([_spec(1, 11)], {"s03": (10.0, 16.0)}, {"s03": (10, 20, 300, 200)})
+    [p], warns, _ = cl.plan([_spec(1, 11)], {"s03": (300, 480)}, {"s03": (10, 20, 300, 200)}, 30)
     assert (p.use_sec, p.hold_sec, round(p.cut_sec, 3)) == (6.0, 0.0, 4.0)
     assert "シーンの終わりで 4.00 秒切りました" in warns[0]
 
 
-def test_command_uses_no_clip_audio_and_only_the_scene_interval(tmp_path):
-    [p], _, _ = cl.plan([_spec(2, 6)], {"s03": (10.0, 16.0)}, {"s03": (10, 20, 300, 200)})
-    cmd = cl.build_command("ffmpeg", tmp_path / "base.mp4", tmp_path / "out.mp4", [p], 30)
+def test_command_uses_no_clip_audio_and_only_the_scene_frames(tmp_path):
+    [p], _, _ = cl.plan([_spec(2, 6)], {"s03": (303, 485)}, {"s03": (10, 20, 300, 200)}, 1000 / 33)
+    cmd = cl.build_command("ffmpeg", tmp_path / "base.mp4", tmp_path / "out.mp4", [p], "1000/33")
     graph = cmd[cmd.index("-filter_complex") + 1]
     assert cmd[cmd.index("-ss") + 1] == "2.000" and cmd[cmd.index("-t") + 1] == "4.000"
     assert "-an" in cmd and cmd[cmd.index("-map") + 1] == "[v1]" and "1:a" not in " ".join(cmd)
-    assert "overlay=x=10:y=20" in graph and "gte(t,10.000)*lt(t,16.000)" in graph
-    assert "tpad=stop_mode=clone:stop_duration=2.000" in graph and "scale=300:200" in graph
+    assert cmd[cmd.index("-r") + 1] == "1000/33" and "fps=1000/33" in graph   # 書き出した映像のコマにそろえる
+    # 区間はコマの番号で決める（303 から 484 まで。コマの真ん中で切る）。動画のコマは半コマ早く置く
+    assert "overlay=x=10:y=20" in graph and f"gte(t,{302.5 * 0.033:.6f})*lt(t,{484.5 * 0.033:.6f})" in graph
+    assert f"setpts=PTS-STARTPTS+{302.5 * 0.033:.6f}/TB" in graph
+    # 止める長さには、短くないとき（hold 0）でも PAD_FRAMES コマ足す
+    assert f"tpad=stop_mode=clone:stop_duration={p.hold_sec + cl.PAD_FRAMES * 0.033:.6f}" in graph
+    [q], _, _ = cl.plan([_spec(0, 30)], {"s03": (303, 485)}, {"s03": (10, 20, 300, 200)}, 1000 / 33)
+    cmd = cl.build_command("ffmpeg", tmp_path / "b.mp4", tmp_path / "o.mp4", [q], "1000/33")
+    assert q.hold_sec == 0 and f"stop_duration={cl.PAD_FRAMES * 0.033:.6f}" in cmd[cmd.index("-filter_complex") + 1]
 
 
 def test_slides_rects_scale_the_deck_record():
@@ -425,3 +433,118 @@ def test_make_without_ffprobe_stops_with_exit_1(tmp_path, monkeypatch):
         make(_opts(tmp_path, storyboard=story, render_mode="interactive", ffprobe="no-ffprobe-here"), KitConfig(),
              _hooks(transport=SentenceEngine()), log=QUIET)
     assert not (tmp_path / "out").exists()
+
+
+# ------------------------------------------------------------------ slides: PowerPoint のコマの切り上げ（RF1）
+
+PPT_RATE = "1000/33"     # PowerPoint の「ビデオの作成」のフレームレート（1 コマ 33 ms）
+
+
+def ppt_frames(pptx: Path) -> list[tuple[str, int]]:
+    """PowerPoint と同じ数え方: スライド 1 枚ごとの表示時間（切替効果＋自動切替）を 33 ms のコマに切り上げる。"""
+    import math
+    import zipfile
+
+    from lxml import etree
+
+    from explainer_reel_kit.reel.mux import NS, _slide_names, _transition_info
+
+    out = []
+    with zipfile.ZipFile(pptx) as zf:
+        for name in _slide_names(zf):
+            root = etree.fromstring(zf.read(name))
+            adv, trans, _ = _transition_info(root)
+            sid = root.find("p:cSld", NS).get("name", "").removeprefix("er:").split("#")[0]
+            out.append((sid, math.ceil((adv + trans) / 33)))
+    return out
+
+
+def ppt_like_exporter(calls: list):
+    """偽の PowerPoint: 1 枚ごとに切り上げたコマ数で、枚ごとに違う灰色の無音 MP4（160×90、1000/33 fps）を作る。"""
+    def run(pptx, out, force):
+        calls.append(ppt_frames(pptx))
+        proc = subprocess.Popen(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo",
+                                 "-pix_fmt", "rgb24", "-s", "160x90", "-r", PPT_RATE, "-i", "-",
+                                 "-c:v", "libx264", "-crf", "8", "-pix_fmt", "yuv420p", "-r", PPT_RATE, str(out)],
+                                stdin=subprocess.PIPE)
+        for i, (_, n) in enumerate(calls[-1]):
+            level = 30 + 25 * i
+            proc.stdin.write(bytes([level, level, level]) * (160 * 90) * n)
+        proc.stdin.close()
+        assert proc.wait() == 0
+        return {"status": "done"}
+    return run
+
+
+def nth_frame(video: Path, n: int) -> Image.Image:
+    raw = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(video), "-vf",
+                          f"select=eq(n\\,{n})", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                         capture_output=True, check=True).stdout
+    w, h = (int(x) for x in subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0",
+         str(video)], capture_output=True, text=True, check=True).stdout.strip().split(","))
+    assert len(raw) >= w * h * 3, f"コマ {n} がありません"
+    return Image.frombytes("RGB", (w, h), raw[:w * h * 3])
+
+
+def saturation(im: Image.Image) -> float:
+    r, g, b = mean_rgb(im)
+    return max(r, g, b) - min(r, g, b)
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("case", ["short", "long"])
+def test_slides_clip_follows_powerpoint_frame_rounding(tmp_path, case):
+    """1000/33 fps・1 枚ごとに切り上げた書き出しで、動画のシーンの最初と最後のコマ、前後のシーンのコマを確かめる。"""
+    story, clip = clip_story(tmp_path, clip_seconds=60 if case == "long" else 10)
+    write_definition(story, {"s03": ({"path": str(clip), "start": 1, "end": 3} if case == "short"
+                                     else {"path": str(clip), "start": 0, "end": 60})})
+    calls: list = []
+    hooks = _hooks(transport=SentenceEngine(), exporter=ppt_like_exporter(calls))
+    res = make(_opts(tmp_path, storyboard=story, render_mode="slides"), KitConfig(), hooks, log=QUIET)
+    run = _run_json(res.out_dir)
+    assert run["status"] == "done" and run["stages"]["clips"]["status"] == "ok"
+    slides = calls[-1]
+    idx = [sid for sid, _ in slides].index("s03")
+    first = sum(n for _, n in slides[:idx])          # s03 の最初のコマ（切替効果なし）
+    end = first + slides[idx][1]                     # 次のシーンの最初のコマ
+    sc = run["stages"]["clips"]["scenes"][0]
+    assert (sc["f0"], sc["f1"]) == (first, end)
+    x, y, w, h = sc["rect"]
+    mp4 = res.out_dir / "u_value.mp4"
+    box = (x, y, x + w, y + h)
+    before, at_first = nth_frame(mp4, first - 1).crop(box), nth_frame(mp4, first).crop(box)
+    at_last, after = nth_frame(mp4, end - 1).crop(box), nth_frame(mp4, end).crop(box)
+    assert saturation(before) < 10 and abs(mean_rgb(before)[0] - (30 + 25 * (idx - 1))) < 8    # 前のシーン（灰色）
+    assert saturation(at_first) > 60 and saturation(at_last) > 60                              # 最初と最後のコマも動画
+    assert saturation(after) < 10 and abs(mean_rgb(after)[0] - (30 + 25 * (idx + 1))) < 8      # 次のシーン（灰色）
+    if case == "short":   # 止めたコマは最後のコマ（区間の終わり 3 秒の色）
+        assert sc["hold_sec"] > 0 and color_dist(at_last, frame_at(clip, 2.95)) < 15
+    else:
+        assert sc["cut_sec"] > 0 and any("秒切りました" in w_ for w_ in run["warnings"])
+    # 全部のコマが動画（s03 の区間に、下の灰色のコマが 1 つも無い）
+    sat = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(mp4), "-vf",
+                          f"select=between(n\\,{first}\\,{end - 1}),crop={w}:{h}:{x}:{y},signalstats,"
+                          "metadata=print:key=lavfi.signalstats.SATAVG:file=-", "-f", "null", "-"],
+                         capture_output=True, text=True, check=True).stdout
+    values = [float(line.split("=")[1]) for line in sat.splitlines() if "SATAVG" in line]
+    assert len(values) == end - first and min(values) > 20
+
+
+@needs_ffmpeg
+def test_slides_frames_sum_rounded_slides(tmp_path):
+    """slides_frames は 1 枚ごとに切り上げたコマ数を足す（ms を足してから割るのとは違う）。"""
+    story, _ = clip_story(tmp_path)
+    calls: list = []
+    hooks = _hooks(transport=SentenceEngine(), exporter=ppt_like_exporter(calls))
+    res = make(_opts(tmp_path, storyboard=story, render_mode="slides"), KitConfig(), hooks, log=QUIET)
+    slides = calls[-1]
+    from explainer_reel_kit.storyboard import load_storyboard
+    from explainer_reel_kit.reel.make import slide_ids
+
+    ids = slide_ids(load_storyboard(story))
+    got = cl.slides_frames(res.out_dir / "u_value.pptx", ids, sum(n for _, n in slides) * 0.033, 1000 / 33)
+    t = 0
+    for sid, n in slides:
+        assert got[sid] == (t, t + n), sid
+        t += n

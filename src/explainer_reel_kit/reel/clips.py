@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -81,16 +82,25 @@ class ClipSpec:
 @dataclass
 class ClipPlan:
     spec: ClipSpec
-    t0: float                # 無音 MP4 の中で重ね始める秒
-    t1: float                # 重ね終える秒（シーンの終わり）
+    f0: int                  # 無音 MP4 の中で重ね始めるコマ（このコマから）
+    f1: int                  # 重ね終えるコマ（このコマの前まで。次のシーンの最初のコマ）
+    fps: float
     rect: tuple[int, int, int, int]   # 画像の枠（x, y, w, h。無音 MP4 の画素）
     use_sec: float = 0.0     # 動画から使う秒
     hold_sec: float = 0.0    # 最後のコマで止める秒
     cut_sec: float = 0.0     # シーンの終わりで切った秒
 
-    def record(self, fps: float) -> dict[str, Any]:
+    @property
+    def t0(self) -> float:
+        return self.f0 / self.fps
+
+    @property
+    def t1(self) -> float:
+        return self.f1 / self.fps
+
+    def record(self, fps: float | None = None) -> dict[str, Any]:
         return {**self.spec.record(), "t0": round(self.t0, 3), "t1": round(self.t1, 3),
-                "f0": int(round(self.t0 * fps)), "f1": int(round(self.t1 * fps)), "rect": list(self.rect),
+                "f0": self.f0, "f1": self.f1, "rect": list(self.rect),
                 "use_sec": round(self.use_sec, 3), "hold_sec": round(self.hold_sec, 3), "cut_sec": round(self.cut_sec, 3)}
 
 
@@ -282,6 +292,9 @@ def validate(storyboard: Path, doc: Mapping[str, Any], *, confidential: bool, cu
 
 # ---------------------------------------------------------------- 区間と枠
 
+FRAME_EPS = 1e-6
+
+
 def _fps(rate: str) -> float:
     try:
         if "/" in rate:
@@ -292,17 +305,57 @@ def _fps(rate: str) -> float:
         return 30.0
 
 
-def slides_intervals(pptx: Path, ids: Sequence[str], video_sec: float | None) -> dict[str, tuple[float, float]]:
-    """slides: シーンごとの (切替の後の始まり, 終わり) 秒。Morph のずれの補正は mux と同じ決め方。"""
-    from .mux import count_morphs, expected_total_sec, morph_drift, read_slide_timings
+def frames_up(sec: float, fps: float) -> int:
+    """秒をコマの数に切り上げる（ちょうどのときはそのまま）。"""
+    return int(math.ceil(sec * fps - FRAME_EPS))
 
-    timings = read_slide_timings(pptx, ids)
-    extra, _, _ = morph_drift(video_sec, expected_total_sec(timings), count_morphs(timings))
-    out = {}
-    for st in timings:
-        start = (st.start_ms + st.transition_ms) / 1000 + st.morphs_before * extra
-        out[st.id] = (start, start + st.adv_ms / 1000 + st.morphs_inside * extra)
-    return out
+
+def slides_frames(pptx: Path, ids: Sequence[str], video_sec: float | None, fps: float) -> dict[str, tuple[int, int]]:
+    """slides: シーンごとの (切替の後の最初のコマ, 次のシーンの最初のコマ)。
+
+    PowerPoint の「ビデオの作成」は、スライド 1 枚ごとの表示時間（切替効果＋自動切替）を**コマの長さに切り上げて**
+    書き出す（例 1000/33 fps なら 1 コマ 33 ms）。そのため、スライドの ms を足した時刻は、後ろのスライドほど早くずれる。
+    ここでは 1 枚ごとに切り上げたコマ数を足して、切替のコマを決める（zoom: per_mark で分けたスライドも 1 枚ずつ数える）。
+    Morph の追加時間の補正（mux と同じ決め方）は、切り上げた合計との差から求めるので、二重にならない。
+    """
+    from .mux import NS, SLIDE_NAME_PREFIX, _slide_names, _transition_info, morph_drift
+    import zipfile
+
+    from lxml import etree
+
+    with zipfile.ZipFile(pptx) as zf:
+        roots = [etree.fromstring(zf.read(n)) for n in _slide_names(zf)]
+    names = []
+    for r in roots:
+        c = r.find("p:cSld", NS)
+        names.append(c.get("name", "") if c is not None else "")
+    if roots and all(n.startswith(SLIDE_NAME_PREFIX) for n in names):
+        scene_of = [n[len(SLIDE_NAME_PREFIX):].split("#")[0] for n in names]
+    else:
+        scene_of = list(ids)
+    if list(dict.fromkeys(scene_of)) != list(ids) or len(scene_of) != len(roots):
+        raise ClipsError(f".pptx のシーン {list(dict.fromkeys(scene_of))} が台本の id {list(ids)} と一致しません")
+    slides = []   # (シーン, 表示のコマ数, 切替効果のコマ数, Morph か)
+    for root, sid in zip(roots, scene_of):
+        try:
+            adv, trans, morph = _transition_info(root)
+        except KeyError:
+            raise ClipsError(f"{sid}: スライドに自動切替（advTm）がありません") from None
+        slides.append((sid, frames_up((adv + trans) / 1000, fps), frames_up(trans / 1000, fps), morph))
+    total = sum(s[1] for s in slides)
+    morphs = sum(1 for s in slides if s[3])
+    extra, _, _ = morph_drift(video_sec, total / fps, morphs)   # Morph 1 か所の追加の秒（切り上げた合計との差）
+    out: dict[str, list[float]] = {}
+    t, seen_morphs = 0, 0
+    for sid, n, trans_n, morph in slides:
+        seen_morphs += int(morph)
+        start = t + seen_morphs * extra * fps
+        if sid not in out:
+            out[sid] = [start + trans_n, start + n]
+        else:
+            out[sid][1] = start + n
+        t += n
+    return {sid: (int(round(a)), int(round(b))) for sid, (a, b) in out.items()}
 
 
 def slides_rects(image_rects: Mapping[str, Mapping[str, float]], size: tuple[int, int]) -> dict[str, tuple[int, int, int, int]]:
@@ -315,9 +368,10 @@ def slides_rects(image_rects: Mapping[str, Mapping[str, float]], size: tuple[int
     return out
 
 
-def interactive_layout(timeline_path: Path, size: tuple[int, int]) -> tuple[dict[str, tuple[float, float]],
+def interactive_layout(timeline_path: Path, size: tuple[int, int]) -> tuple[dict[str, tuple[int, int]],
                                                                         dict[str, tuple[int, int, int, int]]]:
-    """interactive: 中間データ（render-timeline.json）から、シーンごとの (画像が出そろった時刻, 終わり) と画像の枠。
+    """interactive: 中間データ（render-timeline.json）から、シーンごとの (画像が出そろったコマ, 次のシーンの最初のコマ)
+    と画像の枠。
 
     画像の枠は既定の場面と同じ決め方（interactive.scenes.fit_box: 縦横比を保って IMAGE_BOX に収める）。
     """
@@ -330,9 +384,9 @@ def interactive_layout(timeline_path: Path, size: tuple[int, int]) -> tuple[dict
     sx, sy = size[0] / tl["width"], size[1] / tl["height"]
     times, rects = {}, {}
     for sc in tl["scenes"]:
-        start, end = sc["start_frame"] / fps, sc["end_frame"] / fps
-        appear = (sc.get("appear") or {}).get("image", start + 0.3)
-        times[sc["id"]] = (min(appear + IMAGE_FADE, end), end)
+        start, end = int(sc["start_frame"]), int(sc["end_frame"])
+        appear = (sc.get("appear") or {}).get("image", start / fps + 0.3)
+        times[sc["id"]] = (min(frames_up(appear + IMAGE_FADE, fps), end), end)
         img = sc.get("image")
         if isinstance(img, str):
             p = Path(img) if Path(img).is_absolute() else Path(timeline_path).parent / img
@@ -343,19 +397,20 @@ def interactive_layout(timeline_path: Path, size: tuple[int, int]) -> tuple[dict
     return times, rects
 
 
-def plan(specs: Sequence[ClipSpec], times: Mapping[str, tuple[float, float]],
-         rects: Mapping[str, tuple[int, int, int, int]]) -> tuple[list[ClipPlan], list[str], list[str]]:
-    """重ねる区間を決める。戻り値 (計画, 警告, 記録)。"""
+def plan(specs: Sequence[ClipSpec], frames: Mapping[str, tuple[int, int]],
+         rects: Mapping[str, tuple[int, int, int, int]], fps: float) -> tuple[list[ClipPlan], list[str], list[str]]:
+    """重ねる区間を決める（frames: シーンごとの (最初のコマ, 次のシーンの最初のコマ)）。戻り値 (計画, 警告, 記録)。"""
+    times = frames
     plans, warns, info = [], [], []
     for c in specs:
         if c.scene not in times:
             raise ClipsError(f"{c.scene}: 書き出した映像の中に、このシーンの区間がありません")
         if c.scene not in rects:
             raise ClipsError(f"{c.scene}: 画像の枠の位置が分かりません（画像のシーンにして、作り直す）")
-        t0, t1 = times[c.scene]
-        slot = max(t1 - t0, 0.0)
+        f0, f1 = times[c.scene]
+        slot = max(f1 - f0, 0) / fps
         avail = c.use_sec()
-        p = ClipPlan(c, t0, t1, rects[c.scene], use_sec=min(avail, slot))
+        p = ClipPlan(c, f0, f1, fps, rects[c.scene], use_sec=min(avail, slot))
         if avail > slot + CUT_TOLERANCE_SEC:
             p.cut_sec = avail - slot
             warns.append(f"{c.scene}: 動画の区間（{avail:.2f} 秒）がシーン（{slot:.2f} 秒）より長いため、"
@@ -370,47 +425,53 @@ def plan(specs: Sequence[ClipSpec], times: Mapping[str, tuple[float, float]],
 
 # ---------------------------------------------------------------- ffmpeg
 
-def build_command(ffmpeg: str, base: Path, out: Path, plans: Sequence[ClipPlan], fps: float) -> list[str]:
-    """無音 MP4 の上に、各シーンの区間だけ動画を重ねる（素材の音は使わない。映像だけ書き直す）。"""
+PAD_FRAMES = 3   # 最後のコマを、いつもこれだけ余分に足す（丸めで 1 コマ足りず、下の映像が出るのを防ぐ）
+
+
+def build_command(ffmpeg: str, base: Path, out: Path, plans: Sequence[ClipPlan], rate: str) -> list[str]:
+    """無音 MP4 の上に、各シーンの区間だけ動画を重ねる（素材の音は使わない。映像だけ書き直す）。
+
+    rate: 書き出した映像のフレームレート（ffprobe の r_frame_rate。例 1000/33）。重ねる区間は書き出した映像の
+    コマの番号で決め（enable はコマの真ん中の時刻で切る）、動画のコマは半コマ早く置く（そのコマで必ず動画が見える）。止める長さには、いつも
+    PAD_FRAMES コマ足す（区間の終わりは enable で切るので、次のシーンには出ない）。
+    """
+    fps = _fps(rate)
     cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(base)]
     for p in plans:
         cmd += ["-ss", f"{p.spec.start:.3f}", "-t", f"{p.use_sec:.3f}", "-an", "-i", str(p.spec.path)]
     graph, last = [], "0:v"
     for i, p in enumerate(plans, 1):
         x, y, w, h = p.rect
-        chain = (f"[{i}:v]fps={fps:g},scale={w}:{h}:force_original_aspect_ratio=decrease,format=rgba,"
-                 f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black@0,")
-        if p.hold_sec > 0:
-            chain += f"tpad=stop_mode=clone:stop_duration={p.hold_sec:.3f},"
-        chain += f"setpts=PTS-STARTPTS+{p.t0:.3f}/TB[c{i}]"
+        chain = (f"[{i}:v]fps={rate},scale={w}:{h}:force_original_aspect_ratio=decrease,format=rgba,"
+                 f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black@0,"
+                 f"tpad=stop_mode=clone:stop_duration={p.hold_sec + PAD_FRAMES / fps:.6f},"
+                 f"setpts=PTS-STARTPTS+{(p.f0 - 0.5) / fps:.6f}/TB[c{i}]")
         graph.append(chain)
+        # 区間はコマの番号で決める。enable の時刻は、コマの真ん中で切る（f0 から f1-1 のコマだけが入る）
         graph.append(f"[{last}][c{i}]overlay=x={x}:y={y}:eof_action=pass:"
-                     f"enable='gte(t,{p.t0:.3f})*lt(t,{p.t1:.3f})'[v{i}]")
+                     f"enable='gte(t,{(p.f0 - 0.5) / fps:.6f})*lt(t,{(p.f1 - 0.5) / fps:.6f})'[v{i}]")
         last = f"v{i}"
     cmd += ["-filter_complex", ";".join(graph), "-map", f"[{last}]", "-an",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", CRF, "-pix_fmt", "yuv420p", "-r", f"{fps:g}",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", CRF, "-pix_fmt", "yuv420p", "-r", rate,
             "-movflags", "+faststart", str(out)]
     return cmd
 
 
-def overlay(base: Path, out: Path, plans: Sequence[ClipPlan], *, ffmpeg: str = "ffmpeg", ffprobe: str = "ffprobe",
-            runner: Runner = _run) -> tuple[list[str], float, tuple[int, int], float]:
-    """戻り値 (コマンド, fps, 大きさ, 長さ)。"""
-    dur, w, h, rate = probe_video(ffprobe, base, runner)
-    fps = _fps(rate)
-    cmd = build_command(ffmpeg, base, out, plans, fps)
-    res = runner(cmd)
-    if res.returncode != 0:
-        raise ClipsError(f"ffmpeg（動画クリップを重ねる）が失敗しました（終了コード {res.returncode}）: "
-                         f"{(res.stderr or '').strip()[-800:]}")
-    return cmd, fps, (w, h), dur
-
-
-def run_clips(base: Path, out: Path, specs: Sequence[ClipSpec], *, times: Mapping[str, tuple[float, float]],
-              rects: Mapping[str, tuple[int, int, int, int]], ffmpeg: str = "ffmpeg", ffprobe: str = "ffprobe",
-              record: Path | None = None, runner: Runner = _run) -> ClipsResult:
-    plans, warns, info = plan(specs, times, rects)
-    cmd, fps, size, base_sec = overlay(base, out, plans, ffmpeg=ffmpeg, ffprobe=ffprobe, runner=runner)
+def run_clips(base: Path, out: Path, specs: Sequence[ClipSpec], *,
+              frames: Callable[[float | None, float, tuple[int, int]], tuple[Mapping[str, tuple[int, int]],
+                                                                               Mapping[str, tuple[int, int, int, int]]]],
+              ffmpeg: str = "ffmpeg", ffprobe: str = "ffprobe", record: Path | None = None,
+              runner: Runner = _run) -> ClipsResult:
+    """frames(映像の秒, fps, 大きさ) → (シーンごとのコマの区間, 画像の枠)。書き出した映像を見てから決める。"""
+    base_sec, w, h, rate = probe_video(ffprobe, base, runner)
+    fps, size = _fps(rate), (w, h)
+    times, rects = frames(base_sec, fps, size)
+    plans, warns, info = plan(specs, times, rects, fps)
+    cmd = build_command(ffmpeg, base, out, plans, rate)
+    done = runner(cmd)
+    if done.returncode != 0:
+        raise ClipsError(f"ffmpeg（動画クリップを重ねる）が失敗しました（終了コード {done.returncode}）: "
+                         f"{(done.stderr or '').strip()[-800:]}")
     out_sec = probe_video(ffprobe, out, runner)[0]
     if abs(out_sec - base_sec) > 1.5 / fps:
         warns.append(f"動画クリップを重ねた映像の長さ（{out_sec:.2f} 秒）が、書き出した映像（{base_sec:.2f} 秒）と違います")
@@ -436,5 +497,5 @@ def extract_poster(clip: Path, at: float, out: Path, *, ffmpeg: str = "ffmpeg", 
 
 __all__ = ["FORMAT", "ClipPlan", "ClipSpec", "ClipsError", "ClipsResult", "ClipsToolMissing", "build_command", "check_definition",
            "check_media", "definition_path", "extract_poster", "interactive_layout", "is_outside_pc",
-           "load_definition", "plan", "run_clips", "scene_problems", "sha256_of", "slides_intervals", "slides_rects",
+           "frames_up", "load_definition", "plan", "run_clips", "scene_problems", "sha256_of", "slides_frames", "slides_rects",
            "validate"]
