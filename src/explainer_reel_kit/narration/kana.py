@@ -1,5 +1,9 @@
 """``kana`` command: show how the engine reads dictionary terms and check terms.
 
+It also lists the kanji words of the narration that are in neither the
+dictionary entries nor the check terms (runs of two or more kanji), with the
+engine's reading, so a human does not have to read the whole narration.
+
 For every term found in the narration, the term is sent to ``/audio_query``
 twice — as written and after the dictionary — and the reading (katakana)
 the engine returns is listed side by side. A human runs this once on the
@@ -14,6 +18,7 @@ it finally sounds still has to be confirmed by listening.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -140,6 +145,45 @@ def collect_terms(
     return rows
 
 
+# 漢字（CJK 統合漢字と拡張 A、互換漢字）と「々」「〆」「ヶ」。2 字以上続く所を語の候補にする（新しいライブラリを使わない）
+_KANJI = "\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff々〆ヶ"
+_KANJI_RUN = re.compile(f"[{_KANJI}]{{2,}}")
+_MASK = "\u0000"
+
+
+@dataclass
+class UnknownRow:
+    """辞書の entries にも check_terms にも無い、漢字が 2 字以上続く所（読みを確かめる候補）。"""
+    term: str
+    occurrences: int
+    items: list[str] = field(default_factory=list)
+    engine_raw: str = ""
+
+
+def collect_unknown_terms(texts: list[SourceText], dictionary: PronunciationDictionary) -> list[UnknownRow]:
+    """ナレーションの漢字の語のうち、辞書の entries にも check_terms にも無いもの（出てくる順）。
+
+    語の区切りは「漢字が 2 字以上続く所」で決める（送り仮名の付く語は漢字の部分だけ。1 字の漢字は数えない）。
+    辞書の語（entries・check_terms）が出てくる所は先に除くので、辞書の語の一部（延べ面積 の 面積）や、辞書の語を
+    含む語（日影 が辞書にあるときの 日影図）は出ない。除いた残りが 2 字以上なら、それは語として出る（日影規制 の 規制）。
+    """
+    known = sorted(set(dictionary.entries) | set(dictionary.check_terms), key=len, reverse=True)
+    rows: dict[str, UnknownRow] = {}
+    for text in texts:
+        masked = text.text
+        for term in known:
+            if term:
+                masked = masked.replace(term, _MASK)
+        for match in _KANJI_RUN.finditer(masked):
+            term = match.group(0)
+            row = rows.setdefault(term, UnknownRow(term, 0))
+            row.occurrences += 1
+            where = f"{text.source}:{text.item_id}"
+            if where not in row.items:
+                row.items.append(where)
+    return list(rows.values())
+
+
 def _cell(text: str | None) -> str:
     if text is None:
         return "—"
@@ -239,6 +283,30 @@ def build_report_and_rows(
         "- 種別「辞書」: 「原文のまま」が正しければ、その語は辞書に不要（削除候補）。「辞書適用後」が誤りなら読みを直す",
         "- 種別「確認のみ」: 「原文のまま」が誤りなら、その語を entries に追加する",
     ]
+
+    unknown = collect_unknown_terms(texts, dictionary)
+    for row in unknown:
+        log(f"reading: {row.term}")
+        row.engine_raw = read(row.term)
+    lines += [
+        "",
+        "## 辞書に無い漢字の語（読みを確かめる候補）",
+        "",
+        f"ナレーションの中で、漢字が 2 字以上続く所のうち、辞書の entries にも check_terms にも無いもの {len(unknown)} 語"
+        "（出てくる順）。送り仮名の付く語は漢字の部分だけ、1 字の漢字は出ない。",
+        "",
+    ]
+    if unknown:
+        lines += ["| 語 | エンジンの読み | 出現 | 場所 |", "|---|---|---|---|"]
+        for row in unknown:
+            lines.append("| " + " | ".join([_cell(row.term), _cell(row.engine_raw), str(row.occurrences),
+                                             _cell(", ".join(row.items))]) + " |")
+        lines += [
+            "",
+            "見方: 読みが誤りなら、その語を辞書の entries に足す。正しいことを確かめ続けたい語は check_terms に足す",
+        ]
+    else:
+        lines.append("（ありません）")
 
     if sentences:
         lines += ["", "## 文ごとの読み（辞書適用後、合成に送る単位）", ""]

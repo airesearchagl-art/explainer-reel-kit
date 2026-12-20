@@ -33,7 +33,8 @@ HINTS = {
     "browser": "python -m playwright install chromium で入れるか、Windows の Edge を使う（--channel msedge）",
     "ffmpeg": "ffmpeg を入れる（例: winget install Gyan.FFmpeg）。入れたらターミナルを開き直し、ffmpeg -version で確かめる",
     "powerpoint": "PowerPoint のデスクトップ版（Microsoft 365 / Office）が要る。Web 版・ストア版の閲覧用では書き出せない",
-    "engine": "AivisSpeech（https://aivis-project.com/）を入れて起動する。起動していれば http://127.0.0.1:10101 で待ち受ける",
+    "engine": "AivisSpeech（https://aivis-project.com/）を入れて起動する。起動していれば http://127.0.0.1:10101 で待ち受ける。"
+              "入れ方は docs/guide/00-setup.md の「先に人がすること」",
     "voice": "AivisSpeech の画面で既定の声（ほのか）を入れるか、erkit voice list の一覧から選んで config/kit.yaml の voice.speaker に書く。"
              "入れ方は docs/guide/00-setup.md の「先に人がすること」",
     "output": "config/kit.yaml の output_root か環境変数 ERKIT_OUTPUT_ROOT で、書き込めるフォルダを指定する",

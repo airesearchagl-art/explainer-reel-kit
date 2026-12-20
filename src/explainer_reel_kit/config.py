@@ -16,7 +16,8 @@ import yaml
 KIT_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_RELPATH = Path("config") / "kit.yaml"
 
-#: 既定の声: AivisSpeech「ほのか（ノーマル）」の style id（ACML 1.0。クレジット表記は任意）
+#: 既定の声: AivisSpeech「ほのか（ノーマル）」の style id（ACML 1.0。クレジットの表記はライセンスでは任意だが、モデルのページで作者が表記を頼んでいる。
+#: 書くなら voice.credits に。docs/guide/00-setup.md の「声のライセンスを確かめる」の 4）
 DEFAULT_SPEAKER = 808373280
 DEFAULT_SPEAKER_LABEL = "ほのか / ノーマル"
 
