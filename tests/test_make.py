@@ -117,7 +117,9 @@ def test_example_storyboard_end_to_end(tmp_path):
     run = _run_json(out)
     assert run["format"] == "explainer-reel-kit/run@1" and run["status"] == "done"
     assert run["confidentiality"] == "general" and run["network_checks"] is None
-    assert [n for n in STAGES if run["stages"][n]["status"] == "ok"] == list(STAGES)
+    # 動画クリップの定義が無い台本は、段 clips だけ省く（出力は今までと同じ）
+    assert [n for n in STAGES if run["stages"][n]["status"] == "ok"] == [n for n in STAGES if n != "clips"]
+    assert run["stages"]["clips"]["status"] == "skipped" and "動画クリップの定義が無い" in run["stages"]["clips"]["reason"]
     assert run["stages"]["assets"]["placeholders"] == 0 and run["stages"]["assets"]["unresolved_marks"] == 0
     assert run["speaker"] == 808373280 and run["credit"] is None
     assert run["files"] == {"pptx": str(pptx), "mp4": str(mp4)}

@@ -95,8 +95,13 @@ def merge_runs(cues: list[dict]) -> list[list[int]]:
 class Verifier:
     def __init__(self, renderer: Renderer, video: Path, checks: Path, *, config: dict | None = None,
                  config_dir: Path | None = None, audio_ref: Path | None = None, ffmpeg: str = 'ffmpeg',
-                 ffprobe: str = 'ffprobe', srt: Path | None = None, log: Callable[[str], None] = print):
-        """srt: 出力の SRT。無ければ MP4 の隣の .srt があるときにそれを使う。"""
+                 ffprobe: str = 'ffprobe', srt: Path | None = None, log: Callable[[str], None] = print,
+                 clips: list[dict] | None = None):
+        """srt: 出力の SRT。無ければ MP4 の隣の .srt があるときにそれを使う。
+
+        clips: 動画クリップを重ねたシーン（erkit make の段 clips の記録の scenes。f0・f1・rect）。その区間の画像の枠の中は
+        描いた絵と違うので、フレームの比較では枠の中を MP4 の側にそろえてから比べ、画面の文字の検査から外す。
+        """
         self.r = renderer
         self.T = renderer.T
         self.video = Path(video)
@@ -106,6 +111,7 @@ class Verifier:
         self.audio_ref = Path(audio_ref) if audio_ref else None
         self.ffmpeg, self.ffprobe = ffmpeg, ffprobe
         self.log = log
+        self.clips = [c for c in (clips or []) if isinstance(c, dict) and c.get('rect')]
         self.srt = Path(srt) if srt else (self.video.with_suffix('.srt') if self.video.with_suffix('.srt').is_file() else None)
         self.result_path = self.checks / 'verify.json'
         self.checks.mkdir(parents=True, exist_ok=True)
@@ -282,7 +288,7 @@ class Verifier:
                 if len(buf) < W * H * 3:
                     break
                 im = Image.frombytes('RGB', (W, H), buf)
-                ri = r.frame_image(f)
+                ri = self._mask_clip(f, im, r.frame_image(f))
                 dec[f] = (im.resize((640, 360), Image.BOX), im.crop((0, SUB_TOP, W, H)))
                 ras[f] = (ri.resize((640, 360), Image.BOX), ri.crop((0, SUB_TOP, W, H)))
             p.stdout.close()
@@ -321,8 +327,28 @@ class Verifier:
             ok=(len(dec) == len(want) and not bad_b and not bad_f and worst_full[0] < MAX_MEAN_DIFF
                 and worst_band[0] < MAX_MEAN_DIFF)))
 
+    def _clip_at(self, f: int) -> dict | None:
+        for c in self.clips:
+            if int(c.get('f0', 0)) <= f < int(c.get('f1', 0)):
+                return c
+        return None
+
+    def _mask_clip(self, f: int, decoded: Image.Image, drawn: Image.Image) -> Image.Image:
+        """動画を重ねた区間なら、描いた絵の画像の枠の中を、MP4 の同じ所で置き換える（枠の外は比べる）。"""
+        c = self._clip_at(f)
+        if c is None:
+            return drawn
+        x, y, w, h = (int(v) for v in c['rect'])
+        out = drawn.copy()
+        out.paste(decoded.crop((x, y, x + w, y + h)), (x, y))
+        return out
+
     def text(self) -> None:
-        """全フレームの画面の文字を走査する（表示リストから。字幕と場面の文字は分けて数える）。"""
+        """全フレームの画面の文字を走査する（表示リストから。字幕と場面の文字は分けて数える）。
+
+        動画クリップを重ねたシーン（self.clips）の場面の文字は数えない（その区間は、描いた絵ではなく動画を見せるため。
+        字幕は数える）。
+        """
         T, r = self.T, self.r
         seen: dict[str, int] = {}
         first: dict[str, int] = {}
@@ -335,6 +361,8 @@ class Verifier:
                 if s not in seen:
                     seen[s], first[s] = 0, f
                 seen[s] += 1
+            if self._clip_at(f) is not None:
+                continue
             for s in texts_of(scene_ops):
                 if s not in seen:
                     seen[s], first[s] = 0, f
@@ -371,7 +399,8 @@ class Verifier:
                                       subtitle_strings=len(subs), forbidden_hits=hits,
                                       forbidden_before_sec=(None if before.get('sec') is None else float(before['sec'])),
                                       forbidden_before_hits=early, numbers_not_in_reference=numbers,
-                                      cue_points=len(T.log), ok=(not hits and not early and ref_ok)))
+                                      cue_points=len(T.log), clip_scenes=[c.get('scene') for c in self.clips],
+                                      ok=(not hits and not early and ref_ok)))
 
     def hashes(self) -> dict:
         h = {'video': hashlib.sha256(self.video.read_bytes()).hexdigest(),
@@ -425,7 +454,8 @@ class Verifier:
             rows.append(('字幕の文言・場面の切替', ok('frame_compare'),
                          '字幕の切替 %d か所と場面の切替 %d か所の前後フレームを描画結果と画素比較。取り違え %d' % (
                              fc['subtitle_switches_checked'], fc['scene_switches_checked'],
-                             len(fc['subtitle_switches_wrong']) + len(fc['scene_switches_wrong']))))
+                             len(fc['subtitle_switches_wrong']) + len(fc['scene_switches_wrong'])) + (
+                             '。動画を重ねた区間は画像の枠の中を比べていない' if self.clips else '')))
             rows.append(('場面の境界', ok('frame_compare'), ' / '.join(
                 '%s %s' % (b[0], mmss(b[1])) for b in fc['scene_boundaries']) + ' / 終了 ' + mmss(fc['scene_boundaries'][-1][2])))
         tx = d.get('screen_text') or {}
@@ -433,7 +463,9 @@ class Verifier:
             rows.append(('画面の文字', ok('screen_text'), '禁止語 %d 件、指定の秒より前に出さない語 %d 件、元資料に無い数値: %s（%d 種類の文字列を走査）' % (
                 len(tx['forbidden_hits']), len(tx['forbidden_before_hits']),
                 ('なし' if not tx['numbers_not_in_reference'] else '、'.join(sorted(tx['numbers_not_in_reference']))),
-                tx['distinct_strings'])))
+                tx['distinct_strings']) + (
+                '。動画を重ねたシーン（%s）は場面の文字を走査していない（動画の中の文字は確かめていない）'
+                % '・'.join(str(s) for s in tx['clip_scenes']) if tx.get('clip_scenes') else '')))
         lines = ['# 検証結果', '', f'対象: `{self.video.name}`', '', f"総合: {'OK' if d['ok'] else '要確認'}", '',
                  '| 項目 | 判定 | 内容 |', '| --- | --- | --- |']
         lines += ['| %s | %s | %s |' % row for row in rows]

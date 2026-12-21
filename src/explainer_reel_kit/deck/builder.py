@@ -71,6 +71,8 @@ class BuildResult:
     overlay: Path | None = None
     video_sec: float | None = None  # 動画の長さ（durations.json があるときだけ。イントロの所要時間に表示）
     text_cards: list[str] = field(default_factory=list)  # 文字だけのカードにしたシーン（プレースホルダーではない）
+    # 画像を置いたシーンの、画像の位置（スライドに対する 0〜1 の比）。動画クリップの段が、書き出した映像の枠に使う
+    image_rects: dict[str, dict[str, float]] = field(default_factory=dict)
 
     def unresolved_text(self) -> str:
         return ", ".join(u.text() for u in self.unresolved)
@@ -432,6 +434,10 @@ def _scene_slide(prs, scene: dict, base: Path, result: BuildResult, warn, adv_ms
         result.text_cards.append(scene["id"])
     else:
         img, rect, img_is_shape, img_path = _add_image(slide, scene["image"], IMAGE_BOX, base, result, where, view)
+        if not img_is_shape and view.is_full:   # 記録だけ（デッキの中身は変えない）
+            result.image_rects[scene["id"]] = {"left": round(img.left / SLIDE_W, 6), "top": round(img.top / SLIDE_H, 6),
+                                               "width": round(img.width / SLIDE_W, 6),
+                                               "height": round(img.height / SLIDE_H, 6)}
     sh.image = img.shape_id
     sh.image_is_shape = img_is_shape
 

@@ -45,7 +45,8 @@ erkit make <台本> [--serve 撮影するページのフォルダ] [--label 一�
 | `voice` | ナレーションの WAV と `durations.json` → `work/narration/`。台本に `slot_sec` があれば、その場面を固定尺の枠に収める（収まらなければ失敗） | — |
 | `deck` | スライド（`<output_name>.pptx`）と確認用の一覧画像（`work/check/overlay.png`）。声のクレジットは設定の `voice.credits` から自動で入る | — |
 | `export` | slides: PowerPoint で無音の MP4 → `work/<output_name>.silent.mp4`。interactive: コード描画で無音の MP4・中間データ・`<output_name>.srt`（PowerPoint を使わない） | slides で Windows 以外（.pptx まで作り、手順を表示する） |
-| `mux` | ナレーションを重ねて `<output_name>.mp4`。ナレーションのトラックを -16 LUFS・true peak -1.5 dBTP 以下にそろえる（下の節）。slides は Morph の変形で動画が少し長くなるずれも補正する | slides で Windows 以外 |
+| `clips` | 動画クリップ（台本と同じフォルダの `clips/<reel id>.yaml`）を、書き出した無音 MP4 の、そのシーンの区間の画像の枠の中だけに重ねる → `work/<output_name>.clips.mp4`・`work/clips.json`（[clips.md](clips.md)） | 定義が無い・slides で Windows 以外 |
+| `mux` | ナレーションを重ねて `<output_name>.mp4`（`clips` ができていれば、動画を重ねた映像に）。ナレーションのトラックを -16 LUFS・true peak -1.5 dBTP 以下にそろえる（下の節）。slides は Morph の変形で動画が少し長くなるずれも補正する | slides で Windows 以外 |
 | `verify` | interactive だけ。出来上がった MP4 を検証し `checks/検証結果.md` に残す（要確認でも止めない） | — |
 
 ### 出力
@@ -54,6 +55,7 @@ erkit make <台本> [--serve 撮影するページのフォルダ] [--label 一�
 <出力先のルート>/<YYYYMMDD>_<reel id>[_<一言>]/     同じ名前があれば -2, -3 …
   <output_name>.mp4 / <output_name>.pptx / run.json
   work/  diagram/  assets/  narration-input.json  narration/  <output_name>.silent.mp4  check/overlay.png
+         <output_name>.clips.mp4  clips.json                     動画クリップがあるときだけ
 <撮影素材のルート>/web/<reel id>/                    Web の撮影（日付なし。撮り直すと上書き）
 ```
 

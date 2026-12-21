@@ -57,7 +57,7 @@ from .assets import AssetsError, resolve_assets, stage_assets
 from .mux import MuxError, mux
 
 RUN_FORMAT = "explainer-reel-kit/run@1"
-STAGES = ("capture", "diagram", "assets", "voice", "deck", "export", "mux")  # slides の段
+STAGES = ("capture", "diagram", "assets", "voice", "deck", "export", "clips", "mux")  # slides の段
 INTERACTIVE_STAGES = STAGES + ("verify",)  # interactive の段（書き出しの段の中身が違い、検証の段がある）
 ALL_STAGES = INTERACTIVE_STAGES  # --from に書ける段の名前
 STAGE_TITLES = {
@@ -67,6 +67,7 @@ STAGE_TITLES = {
     "voice": "ナレーション",
     "deck": "スライド",
     "export": "書き出し（PowerPoint）",
+    "clips": "動画クリップを重ねる",
     "mux": "音声の合成",
     "verify": "検証",
 }
@@ -224,6 +225,10 @@ class Maker:
         self.out_dir: Path | None = None
         self.run: dict[str, Any] = {}
         self._engine: TTSEngine | None = self.h.engine
+        from . import clips as clips_mod
+
+        self.clips_path = clips_mod.definition_path(self.storyboard, self.reel_id)
+        self.clip_specs: list[Any] | None = None   # 合成の前に確かめた動画クリップ（定義が無ければ None）
 
     # ------------------------------------------------------------ 名前・段
 
@@ -261,9 +266,11 @@ class Maker:
             return False, f"--no-capture（{self.captures_dir} にある画像を使う）"
         if name == "diagram" and not diagram_scenes(self.doc):
             return False, "HTML の説明図のシーンがない"
-        if name in ("export", "mux") and not self.interactive and self.h.exporter is None \
+        if name in ("export", "clips", "mux") and not self.interactive and self.h.exporter is None \
                 and not is_windows(self.o.platform):
             return False, "Windows 以外（書き出しは PowerPoint のデスクトップ版で行う）"
+        if name == "clips" and not self.clips_path.is_file():
+            return False, f"動画クリップの定義が無い（{self.clips_path.parent.name}/{self.clips_path.name}）"
         return True, ""
 
     def stages_to_run(self) -> list[str]:
@@ -327,6 +334,16 @@ class Maker:
         if self.interactive and ("export" in stages or "verify" in stages):
             checks.append({"item": "コード描画（interactive）",
                            "value": "ネットワークを使わない（静止画は台本のフォルダと出力フォルダの中だけ）", "ok": True})
+        if "clips" in stages and self.clips_path.is_file():
+            from . import clips as clips_mod
+
+            try:
+                refs = [c.ref for c in clips_mod.load_definition(self.clips_path)]
+            except clips_mod.ClipsError:
+                refs = []   # 形の誤りは合成の前の確かめ（precheck）で止める
+            outside = [r for r in refs if clips_mod.is_outside_pc(r)]
+            checks.append({"item": "動画クリップ", "value": ", ".join(outside) if outside else "この PC のファイル",
+                           "ok": not outside})
         checks.append({"item": "LLM", "value": "使わない（erkit make は台本を読むだけ）", "ok": True})
         return checks
 
@@ -392,7 +409,8 @@ class Maker:
         elif "export" in stages and self.stage_needed("export")[0] and self.h.exporter is None:
             r = doctor.check_powerpoint(self.o.platform)
             out.append((r.name, None if r.ok else f"{r.detail}。{r.hint}"))
-        if ("mux" in stages and self.stage_needed("mux")[0]) or (self.interactive and "export" in stages):
+        if ("mux" in stages and self.stage_needed("mux")[0]) or (self.interactive and "export" in stages) \
+                or ("clips" in stages and self.stage_needed("clips")[0]):
             r = doctor.check_ffmpeg(self.o.ffmpeg, self.o.ffprobe)
             out.append((r.name, None if r.ok else f"{r.detail}。{r.hint}"))
         return out
@@ -412,6 +430,8 @@ class Maker:
             "voice": (f"{self.engine_name} {self.engine_url()}・声 {self.speaker}", str(work / "narration" / "durations.json")),
             "deck": ("台本・素材・durations.json", str(Path(out) / f"{self.stem}.pptx")),
             "export": ("PowerPoint（COM）", str(work / f"{self.stem}.silent.mp4")),
+            "clips": (f"{work / (self.stem + '.silent.mp4')}・{self.clips_path}",
+                      f"{work / (self.stem + '.clips.mp4')}・{work / 'clips.json'}"),
             "mux": ("ffmpeg", str(Path(out) / f"{self.stem}.mp4")),
         }
         if self.interactive:
@@ -469,6 +489,8 @@ class Maker:
             done = self.run.get("stages", {})
             before = self.stages[:self.stages.index(self.o.from_stage)]
             for name in before:
+                if name == "clips" and name not in done and not self.clips_path.is_file():
+                    continue   # 0.5.0 より前の実行（動画クリップの段が無い）。定義が無ければ要らない
                 if (done.get(name) or {}).get("status") not in ("ok", "skipped"):
                     raise MakeError(f"前回の実行で {name} が終わっていないため、--from {self.o.from_stage} からは再開できません"
                                     f"（--from {name} を使ってください）")
@@ -511,6 +533,7 @@ class Maker:
         network = self.guard_network(stages)
         self.log(f"[make] 映像の作り方: {self.render_mode}（{self.mode_source_text()}）")
         scenes_check = self.precheck(stages)
+        self.precheck_clips(stages)
 
         if self.o.dry_run:
             self.log("[dry-run] 何も実行しません")
@@ -641,6 +664,45 @@ class Maker:
                 raise MakeError(str(e)) from e
             raise MakeStop(str(e)) from e
 
+    def precheck_clips(self, stages: Sequence[str]) -> None:
+        """動画クリップの定義と素材を、合成の前に確かめる（誤りは MakeError、終了コード 2）。定義が無ければ何もしない。"""
+        if "clips" not in stages or not self.clips_path.is_file():
+            return
+        from . import clips as clips_mod
+
+        custom: list[str] = []
+        if self.interactive:
+            custom = self.custom_scene_ids()
+        try:
+            res = clips_mod.validate(self.storyboard, self.doc, confidential=self.confidentiality != sb.GENERAL,
+                                     custom_scenes=custom, ffprobe=self.o.ffprobe)
+        except clips_mod.ClipsError as e:
+            self.log(f"[make] 何も作っていません: {e}")
+            if e.exit_code == 1:
+                raise MakeStop(str(e)) from e
+            raise MakeError(str(e)) from e
+        assert res is not None
+        self.clip_specs = res[1]
+        self.log("[make] 動画クリップ: " + "、".join(
+            f"{c.scene}（{c.path.name} の {c.start:g}〜{c.end:g} 秒）" for c in self.clip_specs) + " — ok")
+
+    def custom_scene_ids(self) -> list[str]:
+        """interactive で、場面の指定（scenes.yaml の場面・場面コード）があるシーンの id。"""
+        sdir = self.scenes_dir()
+        if sdir is None:
+            return []
+        out = {p.stem for p in Path(sdir).glob("*.py")}
+        spec = Path(sdir) / "scenes.yaml"
+        if spec.is_file():
+            try:
+                import yaml
+
+                data = yaml.safe_load(spec.read_text(encoding="utf-8")) or {}
+                out |= set((data.get("scenes") or {}).keys()) if isinstance(data.get("scenes"), dict) else set()
+            except (OSError, ValueError):
+                pass
+        return sorted(str(x) for x in out)
+
     def manual_steps(self) -> list[str]:
         assert self.out_dir is not None
         pptx, silent = self.out_dir / f"{self.stem}.pptx", self.out_dir / "work" / f"{self.stem}.silent.mp4"
@@ -753,6 +815,7 @@ class Maker:
         self.log(f"[deck] {pptx}（{res.slide_count} 枚{secs}）"
                  + (f"、クレジット: {self.credit}" if self.credit else ""))
         return {"slides": res.slide_count, "video_sec": res.video_sec, "credit": self.credit,
+                "image_rects": res.image_rects,
                 "overlay": str(res.overlay) if res.overlay else None, "slide_ids": res.slide_ids,
                 "unresolved_marks": len(res.unresolved),
                 # zoom: per_mark で 1 シーンを複数のスライドに分けた数と、その中身
@@ -786,8 +849,10 @@ class Maker:
         from ..interactive.pipeline import verify_storyboard
 
         assert self.out_dir is not None
+        clips = (self.run.get("stages") or {}).get("clips") or {}
         res = verify_storyboard(self.out_dir, self.stem, self.scenes_dir(), storyboard=self.storyboard,
-                                ffmpeg=self.o.ffmpeg, ffprobe=self.o.ffprobe, log=self.log)
+                                ffmpeg=self.o.ffmpeg, ffprobe=self.o.ffprobe, log=self.log,
+                                clips=clips.get("scenes") if clips.get("status") == "ok" else None)
         if res.get("report"):
             self.run["files"]["verify_report"] = res["report"]
         if not res.get("ok"):
@@ -802,10 +867,55 @@ class Maker:
         out["stage_status"] = "ok" if res.get("ok") else "needs_review"
         return out
 
+    def _stage_clips(self) -> dict[str, Any]:
+        """動画クリップの段: 書き出した無音 MP4 の、動画のシーンの区間の画像の枠の中だけを動画で上書きする。"""
+        from . import clips as clips_mod
+
+        assert self.out_dir is not None
+        if self.clip_specs is None:   # --from clips / mux より後から再開したときなど
+            self.precheck_clips(["clips"])
+        specs = self.clip_specs or []
+        base = self.work / f"{self.stem}.silent.mp4"
+        out = self.work / f"{self.stem}.clips.mp4"
+        if not base.is_file():
+            raise StageFailed("clips", f"無音 MP4 がありません: {base}（--from export で書き出しから）")
+        deck = (self.run.get("stages") or {}).get("deck") or {}
+        pptx = self.out_dir / f"{self.stem}.pptx"
+
+        def frames(video_sec, fps, size):
+            if self.interactive:
+                return clips_mod.interactive_layout(self.work / "render-timeline.json", size)
+            return (clips_mod.slides_frames(pptx, slide_ids(self.doc), video_sec, fps),
+                    clips_mod.slides_rects(deck.get("image_rects") or {}, size))
+
+        try:
+            res = clips_mod.run_clips(base, out, specs, frames=frames, ffmpeg=self.o.ffmpeg,
+                                      ffprobe=self.o.ffprobe, record=self.work / "clips.json")
+        except clips_mod.ClipsError as e:
+            raise StageFailed("clips", str(e), e.exit_code) from e
+        except (MuxError, OSError, ValueError, KeyError) as e:
+            raise StageFailed("clips", f"動画クリップを重ねられません: {e}") from e
+        self.run["warnings"] += res.warnings
+        for w_ in res.warnings:
+            self.log(f"[clips] 注意: {w_}")
+        for line in res.info:
+            self.log(f"[clips] {line}")
+        self.log(f"[clips] {out}（動画のシーン {len(res.plans)}）")
+        return {"video": str(out), "record": str(self.work / "clips.json"), "definition": str(self.clips_path),
+                "fps": res.fps, "size": list(res.size), "scenes": [p.record(res.fps) for p in res.plans],
+                "warnings": res.warnings, "info": res.info}
+
+    def mux_video(self) -> Path:
+        """音声を入れる映像: 動画クリップの段ができていれば、重ねた映像。無ければ書き出した無音 MP4。"""
+        clips = (self.run.get("stages") or {}).get("clips") or {}
+        if clips.get("status") == "ok" and clips.get("video"):
+            return Path(clips["video"])
+        return self.work / f"{self.stem}.silent.mp4"
+
     def _stage_mux(self) -> dict[str, Any]:
         assert self.out_dir is not None
         final = self.out_dir / f"{self.stem}.mp4"
-        res = mux(self.work / f"{self.stem}.silent.mp4", self.out_dir / f"{self.stem}.pptx", slide_ids(self.doc),
+        res = mux(self.mux_video(), self.out_dir / f"{self.stem}.pptx", slide_ids(self.doc),
                   self.work / "narration" / "durations.json", final, ffmpeg=self.o.ffmpeg, ffprobe=self.o.ffprobe,
                   overwrite=True, morph_correction=not self.interactive)
         self.run["warnings"] += res.warnings
