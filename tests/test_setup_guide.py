@@ -198,3 +198,68 @@ def test_new_alternative_commands_parse():
     for no, args in found:
         problems = check_command(args, f"troubleshooting.md:{no}: {args}")
         assert not problems, "\n".join(problems)
+
+
+# ---- 試用の追加の回答から（erkit.exe の案内・PNG にできない環境・行落ち・辞書に無い語・--label・ZIP・公開の前）
+
+def test_troubleshooting_names_install_message_and_protection():
+    part = _section(_read(GUIDE / "troubleshooting.md"), "### `erkit` が「Access is denied」で動かない")
+    assert "This PC cannot start erkit.exe" in part   # install.ps1 の案内と同じ文
+    assert "install.ps1 -CheckOnly" in part
+    assert "リアルタイム保護" in part
+    assert "保護は切らず" in part and "PC の管理のルール" in part
+
+
+def test_install_message_matches_guide():
+    """手順書に書いた install.ps1 の案内の文が、install.ps1 に実在する。"""
+    assert "This PC cannot start erkit.exe" in (ROOT / "install.ps1").read_text(encoding="ascii")
+
+
+@pytest.mark.parametrize("path", [GUIDE / "05-visuals.md", GUIDE / "README.md"], ids=lambda p: p.name)
+def test_png_less_environment(path):
+    text = _read(path)
+    assert "PNG にできない" in text
+    assert "erkit check" in text
+    assert "Windows" in text and "試作" in text
+
+
+def test_review_line_drop():
+    text = _read(GUIDE / "06-review.md")
+    assert "最後の 1〜2 文字だけが次の行に落ちていないか" in text
+    fix = next(ln for ln in text.splitlines() if ln.startswith("| 最後の 1〜2 文字だけが次の行に落ちる"))
+    assert "文を短く" in fix and "改行" in fix
+
+
+def test_export_unknown_words_only_two_kanji():
+    text = _read(GUIDE / "07-export.md")
+    part = _section(text, "## 読みを文ごとに確かめる（erkit voice review）")
+    assert "辞書に無い漢字の語（読みを確かめる候補）" in part
+    assert "漢字が 2 字以上続く語だけ" in part
+    assert "1 字の漢字にカタカナが付いた語" in part
+    assert "自分の辞書に足します" in part
+
+
+def test_unknown_words_heading_is_what_the_kit_prints():
+    src = (ROOT / "src" / "explainer_reel_kit" / "narration" / "kana.py").read_text(encoding="utf-8")
+    assert "辞書に無い漢字の語（読みを確かめる候補）" in src
+
+
+def test_export_label_and_capture_overwrite():
+    part = _section(_read(GUIDE / "07-export.md"), "## 版を並べて作るとき（--label）")
+    assert "--label v03" in part
+    assert "`-2`" in part and "上書きしません" in part
+    assert "撮影素材は台本 id ごとに 1 つ" in part and "上書きされる" in part
+
+
+@pytest.mark.parametrize("path", [GUIDE / "README.md", PROMPTS / "README.md"], ids=lambda p: f"{p.parent.name}/{p.name}")
+def test_zip_names_ascii(path):
+    text = _read(path)
+    assert "ファイル名・フォルダ名は英数字" in text
+    assert "化ける" in text
+
+
+def test_review_names_check_before_publishing():
+    part = _section(_read(GUIDE / "06-review.md"), "## 公開の前に")
+    assert "実在の会社・人・製品・地名を思わせる名前を、架空の名前に置き換えたか" in part
+    assert "台本" in part and "説明図" in part and "PowerPoint" in part
+    assert "区分" in part and "変わりません" in part

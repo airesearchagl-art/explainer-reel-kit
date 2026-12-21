@@ -32,7 +32,9 @@ erkit diagram samples\u-value\u-value.storyboard.md --out output\u-value --overl
 if ($LASTEXITCODE -eq 0) { Invoke-Item output\u-value\check-diagram.png }
 ```
 
-確認画像で、赤枠が指したい部品に重なっているかを見ます。失敗したシーンは `output\u-value\diagram-result.json` に理由が出ます。
+確認画像で、赤枠が指したい部品に重なっているかを見ます。
+
+**説明図を PNG にできない環境**（ブラウザを入れられない・取ってくる通信が止められている、クラウドで動く AI の環境など）では、`erkit diagram` は動きません。その環境では台本の検証（`erkit check samples\u-value\u-value.storyboard.md`）だけを通し、見た目（文字のはみ出し・行落ち・赤枠の位置）は、Windows の PC で試作して確かめます（[06-review.md](06-review.md)）。分け方は [手順書の README の「台本づくりと実行を別の環境に分けるとき」](README.md#台本づくりと実行を別の環境に分けるとき)。失敗したシーンは `output\u-value\diagram-result.json` に理由が出ます。
 Chromium を入れていなければ、`erkit diagram samples\u-value\u-value.storyboard.md --out output\u-value --channel msedge` のように `--channel msedge` を付けます。
 
 ### 解説の部品の選び方（kind: explainer）

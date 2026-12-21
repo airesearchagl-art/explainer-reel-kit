@@ -10,6 +10,11 @@
   4. Copy config\*.example.yaml to config\*.yaml (existing files are never overwritten).
   5. Run "erkit doctor" (as ".venv\Scripts\python.exe -m explainer_reel_kit doctor",
      so it works even where erkit.exe cannot start) and show what is still missing.
+     Then try ".venv\Scripts\erkit.exe --version". If erkit.exe cannot start on this PC,
+     say so and tell to use .\erkit.ps1 instead (the exit code of this script does not change).
+
+  -CheckOnly skips steps 1-4 and runs only step 5 on an existing .venv
+  (use it to check an installed PC again).
 
   This script does NOT install ffmpeg, AivisSpeech or PowerPoint. It only prints how to install them.
   Keep this file ASCII only (Windows PowerShell 5.1 reads files without a BOM as the system code page).
@@ -19,6 +24,9 @@
 
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -SkipBrowser -SkipDoctor
+
+.EXAMPLE
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -CheckOnly
 #>
 [CmdletBinding()]
 param(
@@ -27,7 +35,9 @@ param(
     # Do not install the Playwright browser
     [switch]$SkipBrowser,
     # Do not run "erkit doctor" at the end
-    [switch]$SkipDoctor
+    [switch]$SkipDoctor,
+    # Skip steps 1-4 and only run the checks of step 5 on an existing .venv
+    [switch]$CheckOnly
 )
 
 # "Continue": pip and playwright write progress to stderr. Each step checks $LASTEXITCODE instead.
@@ -52,6 +62,18 @@ function Test-PythonCommand([string[]]$cmd) {
     return $null
 }
 
+function Test-ErkitExe([string]$exe) {
+    # True if erkit.exe starts and "erkit.exe --version" succeeds on this PC
+    if (-not (Test-Path $exe)) { return $false }
+    $global:LASTEXITCODE = $null
+    try {
+        $null = & $exe --version 2>&1
+    } catch {
+        return $false
+    }
+    return ($LASTEXITCODE -eq 0)
+}
+
 function Test-VersionOk([string]$ver) {
     if (-not $ver) { return $false }
     $parts = $ver.Split(".")
@@ -67,75 +89,85 @@ try {
         exit 2
     }
 
-    # ---- 1. Python
-    Write-Step "1/5 Python $MinMajor.$MinMinor or later"
-    $candidates = @()
-    if ($Python) { $candidates += , @($Python) } else { $candidates += , @("py", "-3"); $candidates += , @("python") }
-    $pyCmd = $null
-    foreach ($c in $candidates) {
-        $ver = Test-PythonCommand $c
-        if ($ver) {
-            if (Test-VersionOk $ver) { $pyCmd = $c; Write-Note ("found: " + ($c -join " ") + " (Python $ver)"); break }
-            Write-Warn (($c -join " ") + " is Python $ver (too old)")
-        }
-    }
-    if (-not $pyCmd) {
-        Write-Host "   Python $MinMajor.$MinMinor or later was not found." -ForegroundColor Red
-        Write-Note "Install it, open a new PowerShell window, and run install.ps1 again:"
-        Write-Note "  winget install Python.Python.3.12"
-        Write-Note "  (or download it from https://www.python.org/downloads/ )"
-        exit 1
-    }
-
-    # ---- 2. .venv and the kit
-    Write-Step "2/5 Virtual environment (.venv) and the kit"
     $venvPy = Join-Path $KitRoot ".venv\Scripts\python.exe"
-    if (Test-Path $venvPy) {
-        Write-Note ".venv already exists (reused)"
+    if ($CheckOnly) {
+        if (-not (Test-Path $venvPy)) {
+            Write-Host ".venv was not found. Run install.ps1 without -CheckOnly first." -ForegroundColor Red
+            exit 2
+        }
+        Write-Note "-CheckOnly: skipped steps 1-4 (using the existing .venv)"
     } else {
-        $exe = $pyCmd[0]
-        $rest = @()
-        if ($pyCmd.Length -gt 1) { $rest = $pyCmd[1..($pyCmd.Length - 1)] }
-        & $exe @rest -m venv (Join-Path $KitRoot ".venv")
-        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $venvPy)) {
-            Write-Host "   Could not create .venv." -ForegroundColor Red
+        # ---- 1. Python
+        Write-Step "1/5 Python $MinMajor.$MinMinor or later"
+        $candidates = @()
+        if ($Python) { $candidates += , @($Python) } else { $candidates += , @("py", "-3"); $candidates += , @("python") }
+        $pyCmd = $null
+        foreach ($c in $candidates) {
+            $ver = Test-PythonCommand $c
+            if ($ver) {
+                if (Test-VersionOk $ver) { $pyCmd = $c; Write-Note ("found: " + ($c -join " ") + " (Python $ver)"); break }
+                Write-Warn (($c -join " ") + " is Python $ver (too old)")
+            }
+        }
+        if (-not $pyCmd) {
+            Write-Host "   Python $MinMajor.$MinMinor or later was not found." -ForegroundColor Red
+            Write-Note "Install it, open a new PowerShell window, and run install.ps1 again:"
+            Write-Note "  winget install Python.Python.3.12"
+            Write-Note "  (or download it from https://www.python.org/downloads/ )"
             exit 1
         }
-        Write-Note "created .venv"
-    }
-    & $venvPy -m pip install --upgrade pip --quiet --disable-pip-version-check
-    & $venvPy -m pip install -e ".[dev]" --quiet --disable-pip-version-check
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "   pip install failed. Check the network or proxy settings, then run install.ps1 again." -ForegroundColor Red
-        exit 1
-    }
-    Write-Note "installed explainer-reel-kit into .venv"
 
-    # ---- 3. Browser
-    Write-Step "3/5 Browser for capture and diagrams"
-    if ($SkipBrowser) {
-        Write-Note "skipped (-SkipBrowser)"
-    } else {
-        & $venvPy -m playwright install chromium
-        if ($LASTEXITCODE -eq 0) {
-            Write-Note "installed Chromium for Playwright"
+        # ---- 2. .venv and the kit
+        Write-Step "2/5 Virtual environment (.venv) and the kit"
+        $venvPy = Join-Path $KitRoot ".venv\Scripts\python.exe"
+        if (Test-Path $venvPy) {
+            Write-Note ".venv already exists (reused)"
         } else {
-            Write-Warn "Could not install Chromium. You can use Microsoft Edge instead:"
-            Write-Warn "  add --channel msedge to erkit diagram / capture / make / doctor"
+            $exe = $pyCmd[0]
+            $rest = @()
+            if ($pyCmd.Length -gt 1) { $rest = $pyCmd[1..($pyCmd.Length - 1)] }
+            & $exe @rest -m venv (Join-Path $KitRoot ".venv")
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path $venvPy)) {
+                Write-Host "   Could not create .venv." -ForegroundColor Red
+                exit 1
+            }
+            Write-Note "created .venv"
         }
-    }
+        & $venvPy -m pip install --upgrade pip --quiet --disable-pip-version-check
+        & $venvPy -m pip install -e ".[dev]" --quiet --disable-pip-version-check
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "   pip install failed. Check the network or proxy settings, then run install.ps1 again." -ForegroundColor Red
+            exit 1
+        }
+        Write-Note "installed explainer-reel-kit into .venv"
 
-    # ---- 4. Config files
-    Write-Step "4/5 Config files"
-    $examples = Get-ChildItem (Join-Path $KitRoot "config") -Filter "*.example.yaml" -File -ErrorAction SilentlyContinue
-    foreach ($f in $examples) {
-        $dest = Join-Path $f.DirectoryName ($f.Name -replace "\.example\.yaml$", ".yaml")
-        if (Test-Path $dest) {
-            Write-Note ("kept   config\" + (Split-Path $dest -Leaf) + " (already exists)")
+        # ---- 3. Browser
+        Write-Step "3/5 Browser for capture and diagrams"
+        if ($SkipBrowser) {
+            Write-Note "skipped (-SkipBrowser)"
         } else {
-            Copy-Item $f.FullName $dest
-            Write-Note ("copied config\" + $f.Name + " -> config\" + (Split-Path $dest -Leaf))
+            & $venvPy -m playwright install chromium
+            if ($LASTEXITCODE -eq 0) {
+                Write-Note "installed Chromium for Playwright"
+            } else {
+                Write-Warn "Could not install Chromium. You can use Microsoft Edge instead:"
+                Write-Warn "  add --channel msedge to erkit diagram / capture / make / doctor"
+            }
         }
+
+        # ---- 4. Config files
+        Write-Step "4/5 Config files"
+        $examples = Get-ChildItem (Join-Path $KitRoot "config") -Filter "*.example.yaml" -File -ErrorAction SilentlyContinue
+        foreach ($f in $examples) {
+            $dest = Join-Path $f.DirectoryName ($f.Name -replace "\.example\.yaml$", ".yaml")
+            if (Test-Path $dest) {
+                Write-Note ("kept   config\" + (Split-Path $dest -Leaf) + " (already exists)")
+            } else {
+                Copy-Item $f.FullName $dest
+                Write-Note ("copied config\" + $f.Name + " -> config\" + (Split-Path $dest -Leaf))
+            }
+        }
+
     }
 
     # ---- 5. Doctor
@@ -159,6 +191,18 @@ try {
         }
     }
 
+    # Can this PC start erkit.exe? (On some PCs, the starter exe files in .venv\Scripts are blocked.)
+    $erkitExe = Join-Path $KitRoot ".venv\Scripts\erkit.exe"
+    $erkitOk = Test-ErkitExe $erkitExe
+    if ($erkitOk) {
+        Write-Note "erkit.exe starts on this PC"
+    } else {
+        Write-Host ""
+        Write-Warn "This PC cannot start erkit.exe (.venv\Scripts\erkit.exe)."
+        Write-Warn "In the guide, replace erkit with .\erkit.ps1 (for example: .\erkit.ps1 doctor)."
+        Write-Warn "See docs\guide\troubleshooting.md (erkit does not start)."
+    }
+
     Write-Host ""
     Write-Host "Done." -ForegroundColor Green
     Write-Note "Not installed by this script (install them yourself if doctor shows NG):"
@@ -169,13 +213,19 @@ try {
     Write-Note "Next time, in a new PowerShell window:"
     Write-Note "  cd `"$KitRoot`""
     Write-Note "  Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass"
-    Write-Note "  .\.venv\Scripts\Activate.ps1"
-    Write-Note "  erkit doctor"
-    Write-Note "If erkit does not start (for example Access is denied), use either of these instead:"
-    Write-Note "  .\erkit.ps1 doctor"
-    Write-Note "  python -m explainer_reel_kit doctor      (after Activate.ps1)"
-    Write-Note "Try the sample (needs AivisSpeech running):"
-    Write-Note "  erkit make samples\u-value\u-value.storyboard.md --serve samples\u-value\app"
+    if ($erkitOk) {
+        Write-Note "  .\.venv\Scripts\Activate.ps1"
+        Write-Note "  erkit doctor"
+        Write-Note "If erkit does not start (for example Access is denied), use either of these instead:"
+        Write-Note "  .\erkit.ps1 doctor"
+        Write-Note "  python -m explainer_reel_kit doctor      (after Activate.ps1)"
+        Write-Note "Try the sample (needs AivisSpeech running):"
+        Write-Note "  erkit make samples\u-value\u-value.storyboard.md --serve samples\u-value\app"
+    } else {
+        Write-Note "  .\erkit.ps1 doctor"
+        Write-Note "Try the sample (needs AivisSpeech running):"
+        Write-Note "  .\erkit.ps1 make samples\u-value\u-value.storyboard.md --serve samples\u-value\app"
+    }
     Write-Note "Guide: docs\guide\README.md"
     if ($doctorCode -ne 0) {
         Write-Warn "erkit doctor found missing items or did not run (see above). Fix them, then run: .\erkit.ps1 doctor"

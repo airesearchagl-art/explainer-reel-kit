@@ -58,6 +58,8 @@ python -m explainer_reel_kit check samples\u-value\u-value.storyboard.md
 
 - 手順書の `erkit` で始まるコマンドは、先頭の `erkit` を `python -m explainer_reel_kit` か `.\erkit.ps1` に置き換えれば、そのまま使えます（例 `erkit make samples\u-value\u-value.storyboard.md --dry-run` → `python -m explainer_reel_kit make samples\u-value\u-value.storyboard.md --dry-run`）
 - `install.ps1` の最後の確認（`erkit doctor`）と `.\erkit.ps1` は、はじめからこの呼び方です
+- `install.ps1` は最後に `erkit.exe` を起動できるかも試し、起動できない PC では「This PC cannot start erkit.exe」と名指しで知らせます（導入は止めません）。そのときは、手順書の `erkit` を `.\erkit.ps1` に置き換えます。導入した後で確かめ直すなら `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -CheckOnly`
+- セキュリティソフトのリアルタイム保護が、`.venv\Scripts` の起動用の exe（`erkit.exe`・`pip.exe` など）を止める例があります。保護は切らず、PC の管理のルールに従ってください。上の呼び方なら、その exe を使わずに進められます
 - Python 自体も起動できないときは、`.\erkit.ps1` は終了コード 1 で止まり、成功として終わりません。その PC で Python を使ってよいかは、PC の管理のルールに従ってください。保護を切ったり、警告を無条件に許可したりしないでください
 
 ## ffmpeg

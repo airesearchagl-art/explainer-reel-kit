@@ -22,7 +22,7 @@ erkit make samples\u-value\u-value.storyboard.md --serve samples\u-value\app --a
 
 | 見るもの | 確かめること |
 |---|---|
-| `u_value.pptx`（PowerPoint で開く） | 動き（赤枠・矢印の順番）、文字の大きさ・はみ出し、見出し |
+| `u_value.pptx`（PowerPoint で開く） | 動き（赤枠・矢印の順番）、文字の大きさ・はみ出し、見出し。**文字の最後の 1〜2 文字だけが次の行に落ちていないか**（説明図・スライドの文字。はみ出しが無くても起きる） |
 | `work\check\overlay.png` | 赤枠・矢印が、指したい部品に重なっているか。段落の順と枠の順が合っているか。枠の左上の番号札（`1 card_1` など）は、この確認画像にだけ出る目印で、動画には出ません |
 | `run.json` の `warnings` | 位置の決まらない注釈・足りない画像など |
 
@@ -47,9 +47,17 @@ erkit voice kana samples\u-value\u-value.storyboard.md --sentences --out output\
 | 言い回し・順番 | 台本のナレーション・シーンの並び |
 | 枠の位置・大きさ | 説明図の `data-mark` を付ける要素、操作定義の `marks`（座標は書かない） |
 | 文字がはみ出す・小さい | 説明図の HTML、台本の `on_screen_text` を短く |
+| 最後の 1〜2 文字だけが次の行に落ちる | 文を短くするか、区切りの位置（読点・語の切れ目）で改行する（説明図の HTML・台本の `on_screen_text`） |
 | 読み | 読み辞書か、ナレーションの書き方 |
 
 直したら、もう一度 `erkit check` → 試作 の順で確かめます。
+
+## 公開の前に
+
+動画を人に見せる・公開する前に、台本・説明図・PowerPoint（.pptx）をまとめて確かめます。
+
+- **実在の会社・人・製品・地名を思わせる名前を、架空の名前に置き換えたか**（説明のための例の名前も含む。台本のナレーション・`on_screen_text`、説明図の HTML、PowerPoint で直した文字のすべて）
+- 区分（`confidentiality`）の決まりはこれで変わりません。社外秘を含む材料の扱いは [confidentiality.md](confidentiality.md) のとおり
 
 ## AI に任せること
 
