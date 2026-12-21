@@ -37,7 +37,13 @@ body {
   font-family: var(--font);
   font-size: 46px;
   line-height: 1.5;
+  /* 折り返し: 文節で切り（日本語。<html lang="ja"> のときに働く）、最後の行が 1〜2 文字だけにならないよう行を整える。
+     効かない所: lang の無い HTML、white-space: pre / nowrap（.code など）、1 文節が 1 行より長いとき（docs/design/diagram.md） */
+  word-break: auto-phrase;
+  text-wrap: pretty;
 }
+/* 切りたくない語（英字と漢字の組み合わせ「Low-E 膜」など、文節の区切りで分かれてしまうもの）を 1 かたまりに */
+.nobr { white-space: nowrap; }
 
 /* 全体の枠: 上下 50px・左右 70px の余白の中で、縦に並べて中央に寄せる */
 .wrap {
