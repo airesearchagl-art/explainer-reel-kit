@@ -152,3 +152,14 @@ def test_dense_sentences_have_fewer_orphans(browsers):
             assert r_off > 0.05 and r_on <= r_off / 3, (name, r_off, r_on)
     finally:
         page.unlink(missing_ok=True)
+
+
+def test_u_value_low_e_is_not_split(browsers):
+    """U 値のサンプル s01: 「Low-E 膜」は .nobr で包み、「Low-E」と「膜」の間で行が分かれない。"""
+    html = ROOT / "samples" / "u-value" / "diagrams" / "s01_heat_paths.html"
+    assert '<span class="nobr">Low-E 膜</span>' in html.read_text(encoding="utf-8")
+    pages = {"s01": (html.resolve().as_uri(), ".s.sm", {"width": 2420, "height": 1000})}
+    for name, ch in browsers:
+        blocks = _render(ch, pages, None)["s01"]["blocks"]
+        lines = next(b["lines"] for b in blocks if "Low-E" in "".join(b["lines"]))
+        assert any("Low-E膜" in line for line in lines), (name, lines)
