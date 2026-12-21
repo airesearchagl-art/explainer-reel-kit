@@ -179,6 +179,18 @@ if ($LASTEXITCODE -eq 0) { Invoke-Item "$o\checks\listen.html" }
 - 書き起こしは任意です。`pip install faster-whisper` で入れたときだけ行い、この PC の中で動かします（初回はモデルのファイルを取得します。音声・原稿は送りません）。入れていなければ書き起こしの列を空にして続けます（`--no-transcribe` でも省ける）
 - 社外秘の台本では、エンジンの URL がこの PC でなければ止まります
 - 読みを直したら、上の `--reuse-run` で作り直します
+- **辞書に無い語の一覧**（`erkit voice kana` の結果の「辞書に無い漢字の語（読みを確かめる候補）」）に出るのは、**漢字が 2 字以上続く語だけ**です。1 字の漢字にカタカナが付いた語（例「床パネル」のような造語）や社内の言葉は一覧に出ないので、文ごとの読み（`erkit voice kana` の `--sentences`、この節の `erkit voice review`）で確かめ、読みが違えば自分の辞書に足します
+
+## 版を並べて作るとき（--label）
+
+同じ台本を版ごとに作るときは `--label` を付けます。出力フォルダの名前に付くので、版を見分けられます。
+
+```powershell
+erkit make samples\u-value\u-value.storyboard.md --serve samples\u-value\app --label v03
+```
+
+- 出力フォルダ（`<日付>_u-value_v03` など）は、同じ名前があれば `-2` が付き、前の出力を上書きしません
+- **撮影素材は台本 id ごとに 1 つ**です（撮影素材のフォルダの `web\u-value\`。日付が付きません）。撮り直すと上書きされるので、前の版の撮影を残したいときは、撮り直す前に写しておきます
 
 ## PowerPoint で直してから書き出し直す（slides）
 
