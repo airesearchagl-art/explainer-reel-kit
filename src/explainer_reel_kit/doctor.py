@@ -41,6 +41,8 @@ HINTS = {
     "approved_ai": "config/approved_ai.yaml の形を直す（書き方はファイルの先頭のコメントと docs/guide/confidentiality.md）。"
                    "書くのは人だけ",
     "interactive": 'キットのフォルダで python -m pip install -e ".[dev]" をやり直す（Pillow と同梱の書体が要る）',
+    "launcher": "erkit の代わりに .\\erkit.ps1 を使う（例 .\\erkit.ps1 doctor）か、.\\.venv\\Scripts\\python -m explainer_reel_kit で呼ぶ。"
+                "手順は docs/guide/00-setup.md",
     "llm": "erkit draft・erkit voice suggest を使うときだけ要る。LM Studio か Ollama のサーバーを起動し、erkit llm check で確かめる",
 }
 
@@ -128,6 +130,32 @@ def _powerpoint_registered() -> bool:  # pragma: no cover - Windows だけ
             return True
     except OSError:
         return False
+
+
+LAUNCHER_NAME = "erkit.exe の起動"
+
+
+def check_launcher(platform: str | None = None, run=subprocess.run, scripts: Path | None = None) -> CheckResult:
+    """Windows: 仮想環境の Scripts\\erkit.exe を起動できるか（起動できない PC がある: 「Access is denied」など）。
+
+    起動できなくても doctor は止めない（注意の行と、.\\erkit.ps1 の案内だけ）。Windows 以外は確かめない。
+    """
+    from .export import is_windows
+
+    if not is_windows(platform):
+        return CheckResult("launcher", LAUNCHER_NAME, SKIP, "Windows でだけ確かめる")
+    exe = Path(scripts if scripts is not None else Path(sys.prefix) / "Scripts") / "erkit.exe"
+    if not exe.is_file():
+        return CheckResult("launcher", LAUNCHER_NAME, SKIP, f"{exe} が無い（仮想環境の外で動いている）")
+    try:
+        res = run([str(exe), "--version"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as e:
+        return CheckResult("launcher", LAUNCHER_NAME, WARN, f"{exe} を起動できない: {_first_line(str(e))}",
+                           HINTS["launcher"])
+    if res.returncode != 0:
+        why = _first_line(res.stderr or res.stdout) or f"終了コード {res.returncode}"
+        return CheckResult("launcher", LAUNCHER_NAME, WARN, f"{exe} を起動できない: {why}", HINTS["launcher"])
+    return CheckResult("launcher", LAUNCHER_NAME, OK, f"{exe}（{_first_line(res.stdout)}）")
 
 
 def check_powerpoint(platform: str | None = None, registered: Callable[[], bool] | None = None) -> CheckResult:
@@ -255,7 +283,7 @@ def check_approved_ai(path: Path | None = None) -> CheckResult:
 def run_checks(cfg: kit_config.KitConfig, *, engine_url: str | None = None, channel: str | None = None,
                executable: str | None = None, output_root: Path | None = None, platform: str | None = None,
                transport=None, skip_browser: bool = False) -> list[CheckResult]:
-    results = [check_python(), check_packages()]
+    results = [check_python(), check_packages(), check_launcher(platform)]
     results.append(CheckResult("browser", "ブラウザ（撮影・説明図）", SKIP, "--skip-browser") if skip_browser
                    else check_browser(channel, executable))
     ff = check_ffmpeg()

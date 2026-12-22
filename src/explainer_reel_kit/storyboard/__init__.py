@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from importlib import resources
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterator, Mapping
 
 import yaml
 from jsonschema import Draft202012Validator
@@ -412,6 +412,8 @@ def validate_storyboard(doc: Any, base_dir: Path | None = None) -> Report:
                     rep.errors.append(f"[subtitles] {where}: 段落 {n} の字幕の別表記が 2 つあります")
                 seen_p.add(n)
 
+    rep.warnings += subtitle_gap_warnings(doc)
+
     if version in ("1.1.0", "kit-1.0.0", "kit-1.1.0", "kit-1.2.0") and "confidentiality" not in reel:
         rep.warnings.append("[confidentiality] reel.confidentiality が未記入です。未記入は confidential として扱います"
                             "（公開済みの情報・一般的な知識だけなら general と書く）")
@@ -445,6 +447,39 @@ def validate_storyboard(doc: Any, base_dir: Path | None = None) -> Report:
             rep.errors.append(f"[image] {where}: manual 画像が見つかりません: {img['ref']}")
 
     return rep
+
+
+# 字幕の別表記の付け忘れの警告の目安: 台本の段落の 4 分の 3 以上、かつ 4 段落以上に別表記が付いているとき、
+# 付いていない段落を警告にする（止めない）。読みのためにかなで書いた段落だけに付ける使い方（一部の段落だけ）では
+# 出ないように、半分より高くした。半分だと、そういう台本で段落の半分ほどに警告が並ぶ
+SUBTITLE_GAP_RATIO = 0.75
+SUBTITLE_GAP_MIN = 4
+
+
+def subtitle_gap_warnings(doc: Mapping[str, Any]) -> list[str]:
+    """字幕の別表記が台本の段落の多くに付いているのに、付いていない段落（シーン id と段落の番号）。"""
+    nodes = []
+    total = with_sub = 0
+    for where, node in _narration_nodes(doc):
+        narration = node.get("narration")
+        if not isinstance(narration, str):
+            continue
+        count = len([ln for ln in narration.splitlines() if ln.strip()])
+        subs = node.get("subtitles") if isinstance(node.get("subtitles"), list) else []
+        have = {s.get("paragraph") for s in subs if isinstance(s, dict)}
+        have = {n for n in have if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= count}
+        nodes.append((where, count, have))
+        total += count
+        with_sub += len(have)
+    if not total or with_sub < SUBTITLE_GAP_MIN or with_sub / total < SUBTITLE_GAP_RATIO or with_sub == total:
+        return []
+    out = []
+    for where, count, have in nodes:
+        for n in range(1, count + 1):
+            if n not in have:
+                out.append(f"[subtitles] {where}: 段落 {n} に字幕の別表記がありません"
+                           f"（台本の段落 {total} のうち {with_sub} に付いています。付け忘れでなければ、このままでよい）")
+    return out
 
 
 def validate_file(path: Path | str) -> Report:

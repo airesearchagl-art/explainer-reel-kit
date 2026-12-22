@@ -212,3 +212,31 @@ def test_capture_default_root_reads_config(tmp_path, monkeypatch):
     assert wc.default_captures_root() == tmp_path / "from-config"
     monkeypatch.setenv("ERKIT_CAPTURES_ROOT", str(tmp_path / "env"))
     assert wc.default_captures_root() == tmp_path / "env"
+
+
+# -- erkit.exe の起動（KA-12、任意の 1 行。止めない） ----------------------------------------------------------
+
+
+def test_launcher_check_warns_when_erkit_exe_cannot_start(tmp_path):
+    (tmp_path / "erkit.exe").write_bytes(b"MZ")
+
+    def denied(cmd, **kw):
+        raise PermissionError(5, "Access is denied")
+
+    r = doctor.check_launcher("win32", run=denied, scripts=tmp_path)
+    assert r.status == doctor.WARN and r.ok            # 注意だけ（不合格に数えない）
+    assert "Access is denied" in r.detail and ".\\erkit.ps1" in r.hint
+
+
+def test_launcher_check_ok_and_skips(tmp_path):
+    import subprocess
+
+    (tmp_path / "erkit.exe").write_bytes(b"MZ")
+    ok = doctor.check_launcher("win32", run=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, "erkit 0.5.1\n", ""),
+                               scripts=tmp_path)
+    assert ok.status == doctor.OK and "erkit 0.5.1" in ok.detail
+    bad = doctor.check_launcher("win32", run=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, "", "boom\n"),
+                                scripts=tmp_path)
+    assert bad.status == doctor.WARN and "boom" in bad.detail
+    assert doctor.check_launcher("linux").status == doctor.SKIP
+    assert doctor.check_launcher("win32", scripts=tmp_path / "none").status == doctor.SKIP

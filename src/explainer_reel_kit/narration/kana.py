@@ -148,6 +148,11 @@ def collect_terms(
 # 漢字（CJK 統合漢字と拡張 A、互換漢字）と「々」「〆」「ヶ」。2 字以上続く所を語の候補にする（新しいライブラリを使わない）
 _KANJI = "\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff々〆ヶ"
 _KANJI_RUN = re.compile(f"[{_KANJI}]{{2,}}")
+# 1 字の漢字とカタカナが続く所（漢字が前でも後でも、両側でもよい。例: 「Ｘ線」型・「線Ｘ」型の造語）。
+# 前後に漢字が続く所（2 字以上の漢字の語）は上の _KANJI_RUN が拾うので、ここでは 1 字の漢字だけ
+_KATAKANA = "\u30a1-\u30fa\u30fc"   # ァ〜ヺ と長音「ー」（中黒「・」は語の区切りなので含めない）
+_KANJI_KATAKANA = re.compile(
+    f"(?<![{_KANJI}])(?:[{_KATAKANA}]+[{_KANJI}][{_KATAKANA}]*|[{_KANJI}][{_KATAKANA}]+)(?![{_KANJI}])")
 _MASK = "\u0000"
 
 
@@ -163,7 +168,8 @@ class UnknownRow:
 def collect_unknown_terms(texts: list[SourceText], dictionary: PronunciationDictionary) -> list[UnknownRow]:
     """ナレーションの漢字の語のうち、辞書の entries にも check_terms にも無いもの（出てくる順）。
 
-    語の区切りは「漢字が 2 字以上続く所」で決める（送り仮名の付く語は漢字の部分だけ。1 字の漢字は数えない）。
+    語の区切りは「漢字が 2 字以上続く所」と「1 字の漢字とカタカナが続く所」（漢字が前でも後でもよい）で決める
+    （送り仮名の付く語は漢字の部分だけ。カタカナの付かない 1 字の漢字は数えない）。
     辞書の語（entries・check_terms）が出てくる所は先に除くので、辞書の語の一部（延べ面積 の 面積）や、辞書の語を
     含む語（日影 が辞書にあるときの 日影図）は出ない。除いた残りが 2 字以上なら、それは語として出る（日影規制 の 規制）。
     """
@@ -174,8 +180,9 @@ def collect_unknown_terms(texts: list[SourceText], dictionary: PronunciationDict
         for term in known:
             if term:
                 masked = masked.replace(term, _MASK)
-        for match in _KANJI_RUN.finditer(masked):
-            term = match.group(0)
+        found = [(m.start(), m.group(0)) for m in _KANJI_RUN.finditer(masked)]
+        found += [(m.start(), m.group(0)) for m in _KANJI_KATAKANA.finditer(masked)]
+        for _, term in sorted(found):
             row = rows.setdefault(term, UnknownRow(term, 0))
             row.occurrences += 1
             where = f"{text.source}:{text.item_id}"
