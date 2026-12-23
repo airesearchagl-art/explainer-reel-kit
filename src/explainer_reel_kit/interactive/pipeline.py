@@ -273,7 +273,7 @@ def render_storyboard(storyboard: Path, doc: Mapping[str, Any], out_dir: Path, s
     from .subtitles import write_srt
     from .timeline import TimelineError, write_timeline
 
-    out_dir = Path(out_dir)
+    out_dir = Path(out_dir).resolve()   # 相対パスの出力フォルダでも、絶対パスと同じ結果にする
     paths = InteractivePaths(out_dir, stem or doc["reel"]["output_name"])
     if paths.silent_mp4.exists() and not force:
         raise InteractiveError("interactive", f"無音 MP4 が既にあります（--force で描き直す）: {paths.silent_mp4}")
@@ -364,7 +364,8 @@ def verify_storyboard(out_dir: Path, stem: str, scenes_dir: Path | None = None, 
     from .timeline import TimelineError
     from .verify import Verifier, VerifyError, load_config
 
-    paths = InteractivePaths(Path(out_dir), stem)
+    out_dir = Path(out_dir).resolve()   # 相対パスの出力フォルダでも、静止画を見つける
+    paths = InteractivePaths(out_dir, stem)
     cfg_path = None
     if scenes_dir is not None:
         cfg_path = next((p for p in (Path(scenes_dir) / "verify.yaml", Path(scenes_dir).parent / "verify.yaml")

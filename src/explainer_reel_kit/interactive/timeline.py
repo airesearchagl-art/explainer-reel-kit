@@ -178,7 +178,8 @@ class Timeline:
             return None
         q = Path(p)
         if not q.is_absolute() and self.base_dir is not None:
-            q = self.base_dir / q
+            # 中間データのフォルダが相対パスでも、絶対パスにする（静止画は、相対パスなら場面のフォルダから探すため）
+            q = (Path(self.base_dir) / q).resolve()
         return str(q)
 
     # ---- フレーム → 字幕・場面

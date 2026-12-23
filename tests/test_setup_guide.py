@@ -231,11 +231,12 @@ def test_review_line_drop():
 
 
 def test_export_unknown_words_only_two_kanji():
+    """一覧に出る語の説明（0.5.1 から 1 字の漢字にカタカナが付いた語も出る: KA-12）。"""
     text = _read(GUIDE / "07-export.md")
     part = _section(text, "## 読みを文ごとに確かめる（erkit voice review）")
     assert "辞書に無い漢字の語（読みを確かめる候補）" in part
-    assert "漢字が 2 字以上続く語だけ" in part
-    assert "1 字の漢字にカタカナが付いた語" in part
+    assert "漢字が 2 字以上続く語" in part and "語だけ" not in part
+    assert "1 字の漢字にカタカナが付いた語" in part and "0.5.1 から" in part
     assert "自分の辞書に足します" in part
 
 

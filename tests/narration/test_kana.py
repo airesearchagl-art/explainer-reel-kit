@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 
+from pathlib import Path
+
 import pytest
 
 from explainer_reel_kit.narration.cli import main
@@ -252,8 +254,8 @@ def test_unknown_terms_skip_dictionary_words_and_words_containing_them():
 
 
 def test_unknown_terms_ignore_single_kanji_and_kana():
-    rows = collect_unknown_terms([SourceText("r", "s01", "図を見る。ニチエイ図。")], PronunciationDictionary({}, []))
-    assert rows == []
+    rows = collect_unknown_terms([SourceText("r", "s01", "図を見る。ふわふわ図。")], PronunciationDictionary({}, []))
+    assert rows == []   # ひらがなの付く 1 字の漢字は出ない（カタカナが続くときだけ: KA-12）
 
 
 def test_report_lists_shadow_with_engine_reading(client, engine):
@@ -268,3 +270,57 @@ def test_report_says_none_when_every_word_is_known(client):
     texts = [SourceText("r", "s01", "建具の枠。")]
     report = build_report(texts, DICT, client, speaker=888753760)
     assert "辞書の entries にも check_terms にも無いもの 0 語" in report and "（ありません）" in report
+
+
+# -- 1 字の漢字とカタカナが続く語（KA-12）。語はダミー ------------------------------------------------------------
+
+
+def test_single_kanji_with_katakana_is_a_candidate():
+    """1 字の漢字とカタカナが続く所（漢字が前・後・両側にカタカナ）も候補に出す。2 字以上の語は今までどおり。"""
+    texts = [SourceText("r", "s01", "玉フワで確かめ、フワ玉と比べます。ピコ板ラボの面積も見ます。図を見る。")]
+    rows = collect_unknown_terms(texts, PronunciationDictionary({}, []))
+    assert [r.term for r in rows] == ["玉フワ", "フワ玉", "ピコ板ラボ", "面積"]   # 1 字の「図」「見」は出ない
+
+
+def test_single_kanji_with_katakana_skips_dictionary_words():
+    d = PronunciationDictionary({"玉フワ": "タマフワ"}, ["フワ玉"])
+    texts = [SourceText("r", "s01", "玉フワとフワ玉とピコ板。")]
+    assert [r.term for r in collect_unknown_terms(texts, d)] == ["ピコ板"]
+
+
+def test_existing_candidates_do_not_change():
+    """KA-10 で出ていた語（漢字が 2 字以上続く所）は同じ順・同じ数のまま。"""
+    rows = collect_unknown_terms(SHADOW, PronunciationDictionary({}, []))
+    assert [(r.term, r.occurrences) for r in rows] == [
+        ("冬至日", 1), ("日影", 2), ("時間", 1), ("日影図", 1), ("面積", 1), ("日影規制", 1)]
+
+
+@pytest.mark.parametrize("text, words", [
+    ("玉フワ面", ["玉フワ面"]),                  # カタカナの続きを途中で切らない（両側の 1 字の漢字とつなぐ）
+    ("玉フワ面積", ["玉フワ", "面積"]),          # 漢字が 2 字以上続く所は別の語
+    ("面積フワ玉", ["面積", "フワ玉"]),
+    ("ピコヶ丘", ["ヶ丘"]),                      # 「ヶ」は漢字の側（カタカナに数えない）。重ねて出さない
+    ("ピコヵ所", []),                             # 「ヵ」はどちらにも数えない
+])
+def test_kanji_katakana_words_are_not_cut_in_the_middle(text, words):
+    rows = collect_unknown_terms([SourceText("r", "s01", text)], PronunciationDictionary({}, []))
+    assert [r.term for r in rows] == words
+
+
+def test_kit_storyboards_gain_the_same_six_words():
+    """サンプルと例の台本 4 本で、1 字の漢字とカタカナの語として増えるのは同じ 6 語（KA-12 の最初の版と同じ数）。"""
+    from explainer_reel_kit.config import KitConfig
+    from explainer_reel_kit.narration.dictionaries import load_dictionaries
+
+    root = Path(__file__).resolve().parents[2]
+    d, _ = load_dictionaries(KitConfig().dictionaries, root)
+    got = {}
+    for rel, total in (("examples/hello-kit.storyboard.md", 29), ("samples/_parts/parts.storyboard.md", 11),
+                       ("samples/u-value/u-value.storyboard.md", 45),
+                       ("samples/window-condensation/window-condensation.storyboard.md", 28)):
+        texts, _ = load_storyboard_texts(root / rel)
+        rows = collect_unknown_terms(texts, d)
+        assert len(rows) == total, rel
+        got[rel] = [r.term for r in rows if any("\u30a1" <= c <= "\u30fc" for c in r.term)]
+    assert sum(len(v) for v in got.values()) == 6
+    assert got["samples/_parts/parts.storyboard.md"] == []

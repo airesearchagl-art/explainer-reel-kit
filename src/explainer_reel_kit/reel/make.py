@@ -31,6 +31,7 @@ scenes.yaml は出力フォルダを作る前（合成の前）に確かめ、�
 from __future__ import annotations
 
 import hashlib
+import dataclasses
 import json
 import traceback
 from dataclasses import dataclass, field
@@ -177,6 +178,8 @@ def diagram_scenes(doc: dict[str, Any]) -> list[dict[str, Any]]:
 class Maker:
     def __init__(self, opts: MakeOptions, cfg: kit_config.KitConfig | None = None, hooks: Hooks | None = None,
                  log: Callable[[str], None] = print):
+        if opts.out_dir is not None:   # 相対パスの --out-dir でも、絶対パスと同じ結果にする
+            opts = dataclasses.replace(opts, out_dir=Path(opts.out_dir).resolve())
         self.o = opts
         self.cfg = cfg or kit_config.KitConfig()
         self.h = hooks or Hooks()
@@ -198,14 +201,16 @@ class Maker:
             self.render_mode, self.render_mode_source = resolve_render_mode(opts.render_mode, self.doc)
         except InteractiveError as e:
             raise MakeError(str(e)) from e
-        if opts.from_stage is not None and opts.from_stage not in self.stages:
-            raise MakeError(f"--from {opts.from_stage} は interactive のときだけ使えます"
-                            f"（slides の段: {' / '.join(STAGES)}）")
         self.reel = self.doc["reel"]
         self.reel_id = self.reel["id"]
         self.stem = self.reel["output_name"]
         self.confidentiality = sb.confidentiality(self.doc)
         self.output_root = kit_config.output_root(self.cfg, opts.output_root)
+        if opts.from_stage is not None:
+            self._resume_render_mode()
+        if opts.from_stage is not None and opts.from_stage not in self.stages:
+            raise MakeError(f"--from {opts.from_stage} は interactive のときだけ使えます"
+                            f"（slides の段: {' / '.join(STAGES)}）")
         self.captures_root = kit_config.captures_root(self.cfg, opts.captures_root)
         self.captures_dir = self.captures_root / "web" / _folder_part(self.reel_id)
         self.actions_path = Path(opts.actions) if opts.actions else \
@@ -458,6 +463,44 @@ class Maker:
         self.run["stages"][name] = {"title": self.title(name), **info}
         self.write_run()
 
+    # 0.5.1 より前の記録（warnings_added が無い）で、段の警告を見分ける文の始まり
+    LEGACY_WARNING_PREFIX = {"verify": "検証が要確認です（"}
+
+    def drop_old_warnings(self, name: str, n_warn: int) -> None:
+        """--from でやり直した段が終わったら、その段の前回の警告を warnings から外す（1 つずつ。ほかの段の警告は残す）。"""
+        pending = self.run.get("pending_warnings")
+        if not isinstance(pending, dict):
+            return
+        prev = pending.pop(name, None)
+        if not pending:
+            self.run.pop("pending_warnings", None)
+        if not isinstance(prev, list):
+            return
+        warns = self.run["warnings"]
+        head, keep_tail = list(warns[:n_warn]), warns[n_warn:]   # 今回の段が足した分（n_warn から後）は残す
+        for w in prev:
+            if w in head:
+                head.remove(w)
+        self.run["warnings"] = head + keep_tail
+
+    def _resume_render_mode(self) -> None:
+        """--from: 作り方は前回の run.json の render_mode を使う。--render-mode が前回と違えば止める（何も書き換えない）。"""
+        try:
+            d = self._previous_run()
+        except MakeError:
+            return   # 前回の実行が無い（--dry-run など）。再開するときは、記録を作る所で同じ理由で止まる
+        try:
+            prev = (json.loads((d / "run.json").read_text(encoding="utf-8")).get("render_mode") or {}).get("mode")
+        except (OSError, json.JSONDecodeError) as e:
+            raise MakeError(f"前回の実行の記録を読めません: {d / 'run.json'}: {e}") from e
+        if prev not in ("slides", "interactive"):
+            return   # 0.3.0 より前の記録（作り方が書かれていない）は、今までどおり
+        if self.o.render_mode is None:
+            self.render_mode, self.render_mode_source = prev, "previous"
+        elif self.o.render_mode != prev:
+            raise MakeError(f"前回の実行（{d}）は {prev} で作っています。--render-mode {self.o.render_mode} で作るなら、"
+                            f"--from を付けずに、新しい出力フォルダで作り直してください（{d} は書き換えていません）")
+
     def _previous_run(self) -> Path:
         """--from: 再開する出力フォルダ（--out-dir、無ければ出力先のルートで、この台本の最後の実行）。"""
         if self.o.out_dir is not None:
@@ -494,6 +537,29 @@ class Maker:
                 if (done.get(name) or {}).get("status") not in ("ok", "skipped"):
                     raise MakeError(f"前回の実行で {name} が終わっていないため、--from {self.o.from_stage} からは再開できません"
                                     f"（--from {name} を使ってください）")
+            # やり直す段の、前回の警告（成功したら run.json の warnings から外す。ほかの段の警告は残す）
+            # やり直す段の、まだ外していない前回の警告（pending_warnings）。段が成功するまで run.json に持ち続ける
+            # （途中の段で失敗しても、次の --from で見分けられる）。前の回から持ち越した分があれば、そちらを使う
+            pending = self.run.get("pending_warnings") if isinstance(self.run.get("pending_warnings"), dict) else {}
+            keep: dict[str, list[str]] = {}
+            for k, v in done.items():
+                if k in before:
+                    continue
+                if isinstance(pending.get(k), list):
+                    keep[k] = list(pending[k])
+                elif isinstance(v, dict) and isinstance(v.get("warnings_added"), list):
+                    keep[k] = list(v["warnings_added"])
+                elif k in self.LEGACY_WARNING_PREFIX:   # 0.5.1 より前の記録: 段の警告を文の始まりで見分ける
+                    keep[k] = [w for w in self.run.get("warnings") or []
+                               if w.startswith(self.LEGACY_WARNING_PREFIX[k])]
+            for k, v in pending.items():   # 前の回で、まだ段まで届いていない分
+                if k not in keep and isinstance(v, list):
+                    keep[k] = list(v)
+            keep = {k: v for k, v in keep.items() if v}
+            if keep:
+                self.run["pending_warnings"] = keep
+            else:
+                self.run.pop("pending_warnings", None)
             self.run["stages"] = {k: v for k, v in done.items() if k in before}
             self.run.setdefault("resumed", []).append({"from": self.o.from_stage, "at": self.iso()})
             self.run.update(status="running", finished_at=None, error=None, resume=None)
@@ -585,6 +651,7 @@ class Maker:
                 self.log(f"[{name}] {self.title(name)}")
                 self.run["stages"][name] = {"title": self.title(name), "status": "running", "started_at": self.iso()}
                 self.write_run()
+                n_warn = len(self.run["warnings"])   # この段が足した警告の始まり
                 try:
                     info = getattr(self, f"_stage_{name}")() or {}
                 except StageFailed:
@@ -594,8 +661,10 @@ class Maker:
                 except InteractiveError as e:
                     raise StageFailed(name, str(e), e.exit_code) from e
                 status = info.pop("stage_status", "ok")
+                added = self.run["warnings"][n_warn:]
+                self.drop_old_warnings(name, n_warn)
                 self.stage_record(name, status=status, started_at=self.run["stages"][name]["started_at"],
-                                  finished_at=self.iso(), **info)
+                                  finished_at=self.iso(), warnings_added=added, **info)
             if self.stage_needed("export")[0]:
                 self.run["status"] = "done"
                 self.log(f"[make] できました: {self.out_dir / (self.stem + '.mp4')}")
@@ -640,7 +709,8 @@ class Maker:
     # ------------------------------------------------------------ interactive
 
     def mode_source_text(self) -> str:
-        return {"command": "--render-mode", "storyboard": "台本の reel.render_mode", "default": "既定"}[self.render_mode_source]
+        return {"command": "--render-mode", "storyboard": "台本の reel.render_mode", "default": "既定",
+                "previous": "前回の実行（run.json）"}[self.render_mode_source]
 
     def scenes_dir(self) -> Path | None:
         from ..interactive.pipeline import scenes_dir_for
