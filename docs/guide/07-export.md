@@ -191,6 +191,7 @@ erkit make samples\u-value\u-value.storyboard.md --serve samples\u-value\app --l
 
 - 出力フォルダ（`<日付>_u-value_v03` など）は、同じ名前があれば `-2` が付き、前の出力を上書きしません
 - **撮影素材は台本 id ごとに 1 つ**です（撮影素材のフォルダの `web\u-value\`。日付が付きません）。撮り直すと上書きされるので、前の版の撮影を残したいときは、撮り直す前に写しておきます
+- **同じ台本を同時に 2 つ作らない**でください（別のウィンドウで `--label` を変えて作る、など）。撮影素材を使っている間はフォルダにロック（`.erkit-captures.lock`）を置くので、2 つ目の `erkit make`・`erkit capture` は撮影の前に止まります（終了コード 2。何も作らず、1 つ目の素材・出力は変えません）。1 つ目が終わってから作り直すか、並べて作るなら `--captures-root` で別の撮影素材のフォルダを指定します（止まったときは [troubleshooting.md](troubleshooting.md) の「撮影素材のフォルダを、別の erkit が使っています」）
 
 ## PowerPoint で直してから書き出し直す（slides）
 
@@ -204,6 +205,16 @@ erkit make samples\u-value\u-value.storyboard.md --from export
 - **スライドの枚数・順番・自動切替の秒数・アニメーションの時刻は変えない**でください。ナレーションとの合わせ（mux）がずれます。変えたいときは台本を直して `--from deck` から作り直します
 - 台本から作り直すと、PowerPoint での直しは消えます
 - interactive では、.pptx の見た目の直しは映像に出ません（映像は場面の指定から描く）。.pptx は PowerPoint で直したい人のために残します
+
+## 動画クリップを入れる
+
+`clips\<reel id>.yaml` があれば、`erkit make` は書き出しの後に段 `clips` で、そのシーンの画像の枠の中を動画で上書きします（無ければ段を省き、出力は今までと同じ）。書き方は [05-visuals.md](05-visuals.md) の「動画クリップ」、決まりは [clips.md](../design/clips.md)。
+
+- 定義の誤り・動画が無い・赤枠や矢印のあるシーン などは、ナレーションの合成の前に止まります（終了コード 2。シーンの id が出る）
+- 動画がシーンより長いと切った秒数が警告に出ます（画面と `run.json` の `warnings`）。定義の `end` で短くするか、ナレーションを足します。短いときは最後のコマで止まります
+- 動画の音は使いません。.pptx には動画は入らず、1 コマの画像のままです
+- 定義や動画を直したら、`--from clips` で重ね直せます（ナレーション・書き出しはそのまま）
+- `image.ref` の 1 コマは、`erkit clips poster` の既定（使う区間の最初のコマ）にします。interactive では動画の前の 0.7 秒にこの 1 コマが映るためです
 
 ## Windows 以外・PowerPoint の無い PC で作ったとき
 

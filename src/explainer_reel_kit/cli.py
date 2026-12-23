@@ -121,6 +121,7 @@ def _cmd_diagram(args) -> int:
 
 
 def _cmd_capture(args) -> int:
+    from .capture.lock import CapturesBusy, captures_lock
     from .capture.web import capture as wc
 
     try:
@@ -136,9 +137,14 @@ def _cmd_capture(args) -> int:
                 print(f"OK {path.name}: web シーン {len(wc.web_scenes(doc))} 件すべてに操作定義があります")
             return 0 if rep.ok else 1
         out = args.out or wc.default_out_dir(wc.load_storyboard(args.storyboard), args.tool, args.captures_root)
-        res = wc.run_capture(args.storyboard, out, args.actions, args.only, wc.parse_url_map(args.url_map),
-                             args.channel, args.executable, args.headed, serve=args.serve)
+        # 撮影素材のフォルダを使う間はロックを置く（同じ台本を同時に撮ると、前の .marks.json を消し合うため）
+        with captures_lock(out, "erkit capture", warn=lambda m: print(f"WARN {m}")):
+            res = wc.run_capture(args.storyboard, out, args.actions, args.only, wc.parse_url_map(args.url_map),
+                                 args.channel, args.executable, args.headed, serve=args.serve)
     except wc.CaptureError as e:
+        print(f"ERROR {e}", file=sys.stderr)
+        return 2
+    except CapturesBusy as e:
         print(f"ERROR {e}", file=sys.stderr)
         return 2
     result = Path(res["assets_root"]) / wc.RESULT_NAME
@@ -192,6 +198,8 @@ def _cmd_check(args) -> int:
                 print(f"  エラー: {e}")
             for w in rep.warnings:
                 print(f"  警告: {w}")
+            for n in rep.notes:   # 注意（合否に入れない）
+                print(f"  注意: {n}")
         failed += bad
     return 1 if failed else 0
 

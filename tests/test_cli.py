@@ -15,7 +15,7 @@ from conftest import COMPAT, EXAMPLE, TEMPLATE
 def test_version(capsys):
     assert main(["--version"]) == 0
     assert capsys.readouterr().out.strip() == f"erkit {__version__}"
-    assert __version__ == "0.5.1"
+    assert __version__ == "0.5.2"
 
 
 def test_no_command_shows_help(capsys):
@@ -86,3 +86,35 @@ def test_module_entry():
     r = subprocess.run([sys.executable, "-m", "explainer_reel_kit", "check", str(EXAMPLE)],
                        capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 0 and "OK" in r.stdout
+
+
+def _short_tail_text(size: float, width_emu: int, tail: str = "文") -> str:
+    """PowerPoint の見込みで、最後の行が 2 文字以下になる長さのダミーの文（tail で終わる）。"""
+    from explainer_reel_kit.deck.textfit import short_last_line
+
+    text = "ダミー"
+    while short_last_line(text + tail, size, width_emu) is None:
+        text += "文"
+    return text + tail
+
+
+def test_check_notes_short_last_line_for_powerpoint(tmp_path, capsys):
+    """見出し・画面の文字が PowerPoint で行落ちしそうなら、注意を出す（合否に入れない。--strict でも 0）。"""
+    from explainer_reel_kit.deck.builder import HEAD_BOX, TEXT_BOX
+
+    screen = _short_tail_text(20, int(TEXT_BOX[2]))
+    head = _short_tail_text(28, int(HEAD_BOX[2]), "書く")
+    text = EXAMPLE.read_text(encoding="utf-8")
+    text = text.replace("on_screen_text: シーンごとに 見出し・画像・ナレーション", f"on_screen_text: {screen}", 1)
+    text = text.replace("## s01: 台本を書く", f"## s01: {head}", 1)
+    p = tmp_path / "note.storyboard.md"
+    p.write_text(text, encoding="utf-8")
+    assert main(["check", str(p)]) == 0
+    out = capsys.readouterr().out
+    notes = [ln for ln in out.splitlines() if "注意: [行落ち]" in ln]
+    assert len(notes) == 2
+    assert any("(s01) 見出し" in n for n in notes) and any("(s01) 画面の文字" in n for n in notes)
+    assert all("06-review.md" in n for n in notes) and "警告 0" in out
+    assert main(["check", "--strict", str(p)]) == 0              # 注意は合否に入れない
+    capsys.readouterr()
+    assert main(["check", str(EXAMPLE)]) == 0 and "注意" not in capsys.readouterr().out

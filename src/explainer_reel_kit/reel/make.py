@@ -634,7 +634,15 @@ class Maker:
         if prereq:
             self.log("[make] 前提: " + "、".join(prereq) + " — ok")
 
-        self._start_record(stages, network, prereq)
+        self.take_captures_lock(stages)   # 別の erkit が同じ撮影素材を使っていれば、ここで止める（何も作らない）
+        try:
+            self._start_record(stages, network, prereq)
+        except BaseException:
+            self.release_captures_lock()
+            raise
+        if getattr(self, "_lock_warnings", None):
+            self.run["warnings"] += self._lock_warnings   # 持ち主のいないロックを引き継いだ
+            self.write_run()
         if scenes_check is not None:
             self.run["scenes_check"] = scenes_check
             self.write_run()
@@ -665,6 +673,8 @@ class Maker:
                 self.drop_old_warnings(name, n_warn)
                 self.stage_record(name, status=status, started_at=self.run["stages"][name]["started_at"],
                                   finished_at=self.iso(), warnings_added=added, **info)
+                if name == "assets":
+                    self.release_captures_lock()   # 撮影素材を使うのはここまで
             if self.stage_needed("export")[0]:
                 self.run["status"] = "done"
                 self.log(f"[make] できました: {self.out_dir / (self.stem + '.mp4')}")
@@ -691,8 +701,34 @@ class Maker:
             self.run.update(status="failed", error=f"{type(e).__name__}: {e}", traceback=traceback.format_exc(limit=5))
             raise
         finally:
+            self.release_captures_lock()   # 失敗・中断でも外す
             self.run["finished_at"] = self.iso()
             self.write_run()
+
+    # ------------------------------------------------------------ 撮影素材のロック
+
+    def take_captures_lock(self, stages: Sequence[str]) -> None:
+        """撮影・素材の段（撮影素材のフォルダを使う段）を実行するなら、そのフォルダにロックを置く。"""
+        from ..capture import lock as lk
+
+        self._captures_lock = None
+        self._lock_warnings: list[str] = []
+        if not any(n in stages and self.stage_needed(n)[0] for n in ("capture", "assets")):
+            return
+        try:
+            self._captures_lock = lk.acquire(self.captures_dir, self.command(self.o.from_stage),
+                                             warn=self._lock_warnings.append)
+        except lk.CapturesBusy as e:
+            self.log(f"[make] 何も作らずに止めました: {e}")
+            raise MakeError(str(e)) from e
+        for m in self._lock_warnings:
+            self.log(f"[make] 注意: {m}")
+
+    def release_captures_lock(self) -> None:
+        lock = getattr(self, "_captures_lock", None)
+        if lock is not None:
+            lock.release()
+            self._captures_lock = None
 
     def done_lines(self) -> list[str]:
         """できたときに表示する出力の一覧。"""
@@ -881,11 +917,14 @@ class Maker:
                          overlay=self.work / "check" / "overlay.png")
         self.run["warnings"] += res.warnings
         self.run["files"]["pptx"] = str(pptx)
+        if not self.interactive:   # PowerPoint で書き出すときだけ（コード描画は自分で折り返す）
+            for n in res.notes:
+                self.log(f"[deck] 注意: {n}")
         secs = f"、{res.video_sec:.2f} 秒" if res.video_sec is not None else ""
         self.log(f"[deck] {pptx}（{res.slide_count} 枚{secs}）"
                  + (f"、クレジット: {self.credit}" if self.credit else ""))
         return {"slides": res.slide_count, "video_sec": res.video_sec, "credit": self.credit,
-                "image_rects": res.image_rects,
+                "image_rects": res.image_rects, "notes": [] if self.interactive else res.notes,
                 "overlay": str(res.overlay) if res.overlay else None, "slide_ids": res.slide_ids,
                 "unresolved_marks": len(res.unresolved),
                 # zoom: per_mark で 1 シーンを複数のスライドに分けた数と、その中身

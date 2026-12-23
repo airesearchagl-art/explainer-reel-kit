@@ -73,6 +73,7 @@ class BuildResult:
     text_cards: list[str] = field(default_factory=list)  # 文字だけのカードにしたシーン（プレースホルダーではない）
     # 画像を置いたシーンの、画像の位置（スライドに対する 0〜1 の比）。動画クリップの段が、書き出した映像の枠に使う
     image_rects: dict[str, dict[str, float]] = field(default_factory=dict)
+    notes: list[str] = field(default_factory=list)   # 注意（合否に入れない）: 見出し・画面の文字の行落ちの見込み
 
     def unresolved_text(self) -> str:
         return ", ".join(u.text() for u in self.unresolved)
@@ -350,6 +351,34 @@ HEAD_BOX = (Inches(0.5), Inches(0.3), Inches(12.333), Inches(0.85))
 IMAGE_BOX = (Inches(0.5), Inches(1.25), Inches(12.333), Inches(5.1))
 TEXT_BOX = (Inches(0.5), Inches(6.45), Inches(10.2), Inches(0.9))
 LABEL_BOX = (Inches(10.83), Inches(6.95), Inches(2.0), Inches(0.4))
+
+
+HEADING_PT, TEXT_PT = 28, 20   # 見出しと画面の文字の大きさ（縮めない）
+
+
+def slide_text_notes(doc: dict) -> list[str]:
+    """見出し・画面の文字で、PowerPoint の最後の行が 2 文字以下になりそうな所（textfit の見込み）。文は変えない。"""
+    from .textfit import short_last_line
+
+    notes = []
+    for i, scene in enumerate(doc.get("scenes") or []):
+        if not isinstance(scene, dict):
+            continue
+        where = f"scenes/{i} ({scene.get('id')})"
+        params = scene.get("recipe_params") if isinstance(scene.get("recipe_params"), dict) else {}
+        texts = []
+        if isinstance(scene.get("heading"), str):
+            texts.append(("見出し", scene["heading"], HEADING_PT, HEAD_BOX[2]))
+        lines = _lines(scene, params, lambda _m: None, where) if scene.get("recipe") == "text_build" else (
+            [scene["on_screen_text"]] if isinstance(scene.get("on_screen_text"), str) and scene["on_screen_text"] else [])
+        texts += [("画面の文字", ln, TEXT_PT, TEXT_BOX[2]) for ln in lines]
+        for what, text, size, width in texts:
+            tail = short_last_line(text, size, int(width))
+            if tail is not None:
+                notes.append(f"[行落ち] {where} {what}: PowerPoint 経由で、最後の行が「{tail}」だけになりそうです"
+                             "（見込み。文は変えていません）。文を短くするか、区切りで改行してください"
+                             "（docs/guide/06-review.md の行落ち）")
+    return notes
 
 
 def to_slide(rect: tuple[int, int, int, int], p: dict[str, float]) -> tuple[float, float]:
@@ -714,6 +743,7 @@ def build_deck(storyboard: Path, out: Path, durations: Path | None = None, asset
     doc = load_storyboard(storyboard, Path(assets_root) if assets_root else None)
     result = BuildResult(output=Path(out), slide_count=0)
     warn = result.warnings.append
+    result.notes = slide_text_notes(doc)
 
     dur_map: dict[str, float] = {}
     cues: dict[str, list[float]] = {}
