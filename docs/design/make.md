@@ -87,7 +87,7 @@ interactive の出力（`<output_name>.srt`・`checks/`・`work/render-timeline.
 - `--from <段>` は、それより前の段が前回 ok か省略で終わっているときだけ使える。`--from verify` は interactive だけ
 - `--render-mode` で作り方を選んだ実行は、再開のコマンドにも `--render-mode` が付く
 - 作り方: `--from` で `--render-mode` を付けなければ、前回の `run.json` の `render_mode` を使う（0.5.1 から。前は台本の指定に戻っていた）。`--render-mode` が前回と違えば、出力フォルダを書き換えずに止める（終了コード 2。新しい出力フォルダで作り直す）
-- やり直した段が終わると、その段の前回の警告を `run.json` の `warnings` から外す（ほかの段の警告は残す。段ごとに `stages.<段>.warnings_added` に足した警告を記録する。0.5.1 より前の記録は、verify の「検証が要確認です（」の警告だけを見分ける）
+- やり直した段が終わると、その段の前回の警告を `run.json` の `warnings` から外す（ほかの段の警告は残す。段ごとに `stages.<段>.warnings_added` に足した警告を記録する。まだ外していない前回の警告は、その段が成功するまで `run.json` の `pending_warnings` に持ち続けるので、やり直しが途中の段で失敗しても、次の `--from` で外せる。0.5.1 より前の記録は、verify の「検証が要確認です（」の警告だけを見分ける）
 - `--out-dir`・`--from` の出力フォルダは、相対パスでも絶対パスにしてから使う（0.5.1 から。前は interactive の中間データの静止画のパスが相対のままになり、静止画を見つけられなかった）
 - Windows 以外で .pptx まで作ったものは、Windows で `--from export` から MP4 にできる
 

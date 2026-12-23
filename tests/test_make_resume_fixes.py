@@ -110,3 +110,35 @@ def test_verify_rerun_removes_its_old_warning(first, legacy):
 
 def test_storyboard_path_is_the_sample():
     assert STORYBOARD.name == "u-value.storyboard.md"
+
+
+@needs_ffmpeg
+def test_old_warning_survives_a_failed_rerun_until_the_stage_succeeds(first, monkeypatch):
+    """前回の verify が要確認 → --from mux が mux で失敗 → もう一度 --from mux で最後まで成功: 前回の警告は消える。"""
+    import sys
+
+    from explainer_reel_kit.reel.make import MakeStop
+
+    make_mod = sys.modules["explainer_reel_kit.reel.make"]   # パッケージの make（関数）と名前が重なるため
+    from explainer_reel_kit.reel.mux import MuxError
+
+    tmp, out = first
+    other = _plant_old_verify_warning(out, legacy=False)
+    real = make_mod.mux
+
+    def broken(*a, **kw):
+        raise MuxError("試しに失敗させる")
+
+    monkeypatch.setattr(make_mod, "mux", broken)
+    with pytest.raises(MakeStop):
+        _make(tmp, from_stage="mux", out_dir=out)
+    run = _run_json(out)
+    assert run["status"] == "failed" and "verify" not in run["stages"]
+    assert run["pending_warnings"] == {"verify": ["検証が要確認です（frames）: 前回の検証結果.md"]}
+
+    monkeypatch.setattr(make_mod, "mux", real)
+    res = _make(tmp, from_stage="mux", out_dir=out)
+    run = _run_json(res.out_dir)
+    assert run["status"] == "done" and run["stages"]["verify"]["ok"] is True
+    assert run["warnings"] == [other]                 # 前回の verify の警告は消え、ほかの段の警告は残る
+    assert "pending_warnings" not in run

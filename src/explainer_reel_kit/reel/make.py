@@ -468,8 +468,12 @@ class Maker:
 
     def drop_old_warnings(self, name: str, n_warn: int) -> None:
         """--from でやり直した段が終わったら、その段の前回の警告を warnings から外す（1 つずつ。ほかの段の警告は残す）。"""
-        old = getattr(self, "_old_warnings", {}).pop(name, None)
-        prev = (old or {}).get("warnings_added")
+        pending = self.run.get("pending_warnings")
+        if not isinstance(pending, dict):
+            return
+        prev = pending.pop(name, None)
+        if not pending:
+            self.run.pop("pending_warnings", None)
         if not isinstance(prev, list):
             return
         warns = self.run["warnings"]
@@ -534,11 +538,28 @@ class Maker:
                     raise MakeError(f"前回の実行で {name} が終わっていないため、--from {self.o.from_stage} からは再開できません"
                                     f"（--from {name} を使ってください）")
             # やり直す段の、前回の警告（成功したら run.json の warnings から外す。ほかの段の警告は残す）
-            self._old_warnings = {k: dict(v) for k, v in done.items() if k not in before and isinstance(v, dict)}
-            for k, v in self._old_warnings.items():   # 0.5.1 より前の記録: 段の警告を文の始まりで見分ける
-                if "warnings_added" not in v and k in self.LEGACY_WARNING_PREFIX:
-                    v["warnings_added"] = [w for w in self.run.get("warnings") or []
-                                           if w.startswith(self.LEGACY_WARNING_PREFIX[k])]
+            # やり直す段の、まだ外していない前回の警告（pending_warnings）。段が成功するまで run.json に持ち続ける
+            # （途中の段で失敗しても、次の --from で見分けられる）。前の回から持ち越した分があれば、そちらを使う
+            pending = self.run.get("pending_warnings") if isinstance(self.run.get("pending_warnings"), dict) else {}
+            keep: dict[str, list[str]] = {}
+            for k, v in done.items():
+                if k in before:
+                    continue
+                if isinstance(pending.get(k), list):
+                    keep[k] = list(pending[k])
+                elif isinstance(v, dict) and isinstance(v.get("warnings_added"), list):
+                    keep[k] = list(v["warnings_added"])
+                elif k in self.LEGACY_WARNING_PREFIX:   # 0.5.1 より前の記録: 段の警告を文の始まりで見分ける
+                    keep[k] = [w for w in self.run.get("warnings") or []
+                               if w.startswith(self.LEGACY_WARNING_PREFIX[k])]
+            for k, v in pending.items():   # 前の回で、まだ段まで届いていない分
+                if k not in keep and isinstance(v, list):
+                    keep[k] = list(v)
+            keep = {k: v for k, v in keep.items() if v}
+            if keep:
+                self.run["pending_warnings"] = keep
+            else:
+                self.run.pop("pending_warnings", None)
             self.run["stages"] = {k: v for k, v in done.items() if k in before}
             self.run.setdefault("resumed", []).append({"from": self.o.from_stage, "at": self.iso()})
             self.run.update(status="running", finished_at=None, error=None, resume=None)

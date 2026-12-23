@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 
+from pathlib import Path
+
 import pytest
 
 from explainer_reel_kit.narration.cli import main
@@ -291,3 +293,34 @@ def test_existing_candidates_do_not_change():
     rows = collect_unknown_terms(SHADOW, PronunciationDictionary({}, []))
     assert [(r.term, r.occurrences) for r in rows] == [
         ("冬至日", 1), ("日影", 2), ("時間", 1), ("日影図", 1), ("面積", 1), ("日影規制", 1)]
+
+
+@pytest.mark.parametrize("text, words", [
+    ("玉フワ面", ["玉フワ面"]),                  # カタカナの続きを途中で切らない（両側の 1 字の漢字とつなぐ）
+    ("玉フワ面積", ["玉フワ", "面積"]),          # 漢字が 2 字以上続く所は別の語
+    ("面積フワ玉", ["面積", "フワ玉"]),
+    ("ピコヶ丘", ["ヶ丘"]),                      # 「ヶ」は漢字の側（カタカナに数えない）。重ねて出さない
+    ("ピコヵ所", []),                             # 「ヵ」はどちらにも数えない
+])
+def test_kanji_katakana_words_are_not_cut_in_the_middle(text, words):
+    rows = collect_unknown_terms([SourceText("r", "s01", text)], PronunciationDictionary({}, []))
+    assert [r.term for r in rows] == words
+
+
+def test_kit_storyboards_gain_the_same_six_words():
+    """サンプルと例の台本 4 本で、1 字の漢字とカタカナの語として増えるのは同じ 6 語（KA-12 の最初の版と同じ数）。"""
+    from explainer_reel_kit.config import KitConfig
+    from explainer_reel_kit.narration.dictionaries import load_dictionaries
+
+    root = Path(__file__).resolve().parents[2]
+    d, _ = load_dictionaries(KitConfig().dictionaries, root)
+    got = {}
+    for rel, total in (("examples/hello-kit.storyboard.md", 29), ("samples/_parts/parts.storyboard.md", 11),
+                       ("samples/u-value/u-value.storyboard.md", 45),
+                       ("samples/window-condensation/window-condensation.storyboard.md", 28)):
+        texts, _ = load_storyboard_texts(root / rel)
+        rows = collect_unknown_terms(texts, d)
+        assert len(rows) == total, rel
+        got[rel] = [r.term for r in rows if any("\u30a1" <= c <= "\u30fc" for c in r.term)]
+    assert sum(len(v) for v in got.values()) == 6
+    assert got["samples/_parts/parts.storyboard.md"] == []

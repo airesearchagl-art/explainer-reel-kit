@@ -148,11 +148,37 @@ def collect_terms(
 # 漢字（CJK 統合漢字と拡張 A、互換漢字）と「々」「〆」「ヶ」。2 字以上続く所を語の候補にする（新しいライブラリを使わない）
 _KANJI = "\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff々〆ヶ"
 _KANJI_RUN = re.compile(f"[{_KANJI}]{{2,}}")
-# 1 字の漢字とカタカナが続く所（漢字が前でも後でも、両側でもよい。例: 「Ｘ線」型・「線Ｘ」型の造語）。
-# 前後に漢字が続く所（2 字以上の漢字の語）は上の _KANJI_RUN が拾うので、ここでは 1 字の漢字だけ
-_KATAKANA = "\u30a1-\u30fa\u30fc"   # ァ〜ヺ と長音「ー」（中黒「・」は語の区切りなので含めない）
-_KANJI_KATAKANA = re.compile(
-    f"(?<![{_KANJI}])(?:[{_KATAKANA}]+[{_KANJI}][{_KATAKANA}]*|[{_KANJI}][{_KATAKANA}]+)(?![{_KANJI}])")
+# 1 字の漢字とカタカナが続く所（漢字が前でも後でも、カタカナに挟まれてもよい。例: 「Ｘ線」型・「線Ｘ」型の造語）。
+# 漢字とカタカナが続く所を、漢字のまとまり・カタカナのまとまりに分け、カタカナと、隣り合う 1 字の漢字を 1 語にする
+# （カタカナの続きは途中で切らない）。漢字が 2 字以上続く所は別の語（上の _KANJI_RUN）で、そこで語が切れる。
+# 「ヶ」は漢字の側（_KANJI）、「ヵ」はどちらにも数えない。中黒「・」は語の区切り
+_KATAKANA = "\u30a1-\u30f4\u30f7-\u30fa\u30fc"   # ァ〜ヴ・ヷ〜ヺ と長音「ー」（ヵ・ヶを除く）
+_KATAKANA_SET = {chr(c) for c in list(range(0x30A1, 0x30F5)) + list(range(0x30F7, 0x30FB)) + [0x30FC]}
+_MIXED_RUN = re.compile(f"[{_KANJI}{_KATAKANA}]+")
+_PIECE = re.compile(f"[{_KANJI}]+|[{_KATAKANA}]+")
+
+
+def _kanji_katakana_words(text: str) -> list[tuple[int, str]]:
+    """(位置, 語)。1 字の漢字が 1 つ以上と、カタカナが 1 つ以上ある、つながった所だけ。"""
+    out: list[tuple[int, str]] = []
+    for run in _MIXED_RUN.finditer(text):
+        group: list[re.Match] = []
+
+        def flush() -> None:
+            if any(p.group(0)[0] not in _KATAKANA_SET for p in group) and \
+                    any(p.group(0)[0] in _KATAKANA_SET for p in group):
+                out.append((run.start() + group[0].start(), "".join(p.group(0) for p in group)))
+            group.clear()
+
+        for piece in _PIECE.finditer(run.group(0)):
+            if piece.group(0)[0] not in _KATAKANA_SET and len(piece.group(0)) >= 2:
+                flush()   # 漢字が 2 字以上続く所で語が切れる
+            else:
+                group.append(piece)
+        flush()
+    return out
+
+
 _MASK = "\u0000"
 
 
@@ -181,7 +207,7 @@ def collect_unknown_terms(texts: list[SourceText], dictionary: PronunciationDict
             if term:
                 masked = masked.replace(term, _MASK)
         found = [(m.start(), m.group(0)) for m in _KANJI_RUN.finditer(masked)]
-        found += [(m.start(), m.group(0)) for m in _KANJI_KATAKANA.finditer(masked)]
+        found += _kanji_katakana_words(masked)
         for _, term in sorted(found):
             row = rows.setdefault(term, UnknownRow(term, 0))
             row.occurrences += 1
