@@ -455,8 +455,54 @@ def is_ascii_word(ch):
     return bool(ch) and (ch.isascii() and (ch.isalnum() or ch in ' -.,'))
 
 
+# 行落ち（最後の行が短すぎる）を見るときに数えない文字（句読点・閉じ括弧など）
+SHORT_LINE_SKIP = set('、。，．,.!?！？…‥・）」』】)］]')
+SHORT_LAST = 2   # 最後の行がこの文字数以下なら、前の行の切れ目を前にずらす
+
+
+def visible_len(s):
+    """行落ちを見るための文字数（句読点・閉じ括弧・空白は数えない）。"""
+    return sum(1 for ch in s if ch not in SHORT_LINE_SKIP and not ch.isspace())
+
+
+def _can_break(a, b):
+    """a の後ろで切って b を次の行にしてよいか（行頭・行末の禁則、英数字の語の途中）。"""
+    if not a or not b:
+        return False
+    if b[0] in NO_HEAD or a[-1] in NO_TAIL:
+        return False
+    return not (is_ascii_word(a[-1]) and is_ascii_word(b[0]) and a[-1] != ' ')
+
+
+def balance_last_line(lines, weight, size, maxw):
+    """最後の行が SHORT_LAST 文字以下（句読点は数えない）なら、前の行の切れ目を前にずらして最後の行を長くする。
+
+    行の数は変えない（ずらした最後の行が幅に入らないなら、今のまま）。前の行も SHORT_LAST 文字以下にはしない。
+    """
+    if len(lines) < 2 or visible_len(lines[-1]) > SHORT_LAST:
+        return lines
+    prev, last = lines[-2], lines[-1]
+    for k in range(len(prev) - 1, 0, -1):
+        a, moved = prev[:k], prev[k:]
+        sep = ' ' if moved[-1:].isascii() and moved[-1:].isalnum() and last[:1].isascii() and last[:1].isalnum() else ''
+        b = moved + sep + last
+        if not _can_break(a, b):
+            continue
+        a = a.rstrip()
+        if visible_len(a) <= SHORT_LAST:
+            break   # 前の行が短くなりすぎる
+        if tw(b, weight, size) > maxw:
+            break   # 最後の行が幅に入らない（行が増える）
+        if visible_len(b) > SHORT_LAST:
+            return lines[:-2] + [a, b.lstrip()]
+    return lines
+
+
 def wrap_text(text, weight, size, maxw):
-    """幅 maxw に収まるよう複数行に分ける（行頭・行末の禁則、英数字の途中では切らない）。"""
+    """幅 maxw に収まるよう複数行に分ける（行頭・行末の禁則、英数字の途中では切らない）。
+
+    最後の行が 2 文字以下（句読点は数えない）になるときは、前の行の切れ目を前にずらす（balance_last_line）。
+    """
     lines, cur = [], ''
     for ch in text:
         if cur and tw(cur + ch, weight, size) > maxw:
@@ -473,7 +519,7 @@ def wrap_text(text, weight, size, maxw):
         cur += ch
     if cur:
         lines.append(cur)
-    return lines
+    return balance_last_line(lines, weight, size, maxw)
 
 
 # ---------------------------------------------------------------- 表示リスト

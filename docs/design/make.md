@@ -62,6 +62,21 @@ erkit make <台本> [--serve 撮影するページのフォルダ] [--label 一�
 - 出力先のルート: `--output-root` ＞ `ERKIT_OUTPUT_ROOT` ＞ 設定の `output_root` ＞ ユーザーのフォルダの `ExplainerReelKit/output`
 - 撮影素材のルート: `--captures-root` ＞ `ERKIT_CAPTURES_ROOT` ＞ 設定の `captures_root` ＞ ユーザーのフォルダの `ExplainerReelKit/captures`
 
+### 撮影素材のロック（0.5.2 から）
+
+撮影素材のフォルダ（`<撮影素材のルート>/web/<reel id>/`）は台本 id ごとに 1 つなので、同じ台本を同時に作ると素材を取り合います。`erkit make` と `erkit capture` は、使う間そのフォルダにロック `.erkit-captures.lock`（JSON: `pid`・`started_at`・`host`・`command`）を置きます。
+
+- 置く時: `erkit make` は、前提の確かめの後・出力フォルダを作る前（段 `capture` か `assets` を行うときだけ。`--dry-run` では置かない）。`erkit capture` は撮影の前
+- 外す時: `erkit make` は段 `assets`（撮影素材を出力の `work/assets/` へ写す）の後。失敗・中断（Ctrl+C）でも `finally` で外す。`erkit capture` は撮影の後（失敗・中断でも）
+- ほかの erkit のロックがある: **何も作らずに止める**（終了コード 2）。表示「同じ台本の撮影素材を、別の erkit が使っています（<フォルダ>。プロセス N、時刻 から）。終わってから作り直すか、--captures-root で別のフォルダを指定してください」。前の実行の撮影素材・出力フォルダは変えない
+- 持ち主のプロセスがもう無い（同じ PC で pid が動いていない）: 警告を出して引き継ぐ（画面と `run.json` の `warnings`）。Windows では `OpenProcess`／`GetExitCodeProcess` で確かめる（`os.kill(pid, 0)` は Windows ではプロセスを止めるため使わない）
+- 別の PC のロック（`host` が違う）: 生きているか確かめられないので、止める（人が確かめてから消す）
+- 外すのは自分のロック（`pid` と `started_at` が同じ）だけ。消せない（Windows で別のプロセスが読んでいる: `PermissionError`）ときは少し待ってやり直し、だめなら警告を出して進む（次の実行が引き継ぐ）
+- 手続きを 1 つずつ: ロックを置く・引き継ぐ手続き（読む → 確かめる → 消す → 置く）と外す手続きは、同じフォルダの `.erkit-captures.lock.guard` に OS のロック（Windows は `msvcrt.locking`、ほかは `fcntl.flock`）をかけている間だけ行う。持ち主のいないロックを同時に何人が引き継ごうとしても、持つのは 1 つだけ（ほかは止まる）。OS のロックはプロセスが落ちれば外れるので残らない。引き継ぎでロックを消せないときも止める（終了コード 2）
+- 番号の使い回し: ロックには置いた時刻（`started_epoch`）も書く。番号のプロセスが動いていても、そのプロセスの始まった時刻（Windows は `GetProcessTimes`、Linux は `/proc`）がそれより後なら、持ち主のいないロックとみなす。始まった時刻が分からなければ、動いているものとして止める
+- 別の PC のロックで止まったときは、ロックのファイルの場所と「その PC の erkit が動いていなければ消す」を表示する
+- `--no-capture`（撮影素材の再利用）は今までどおり。段 `assets` で素材を読む間はロックを置くので、別の erkit が撮影中なら止まる
+
 interactive の出力（`<output_name>.srt`・`checks/`・`work/render-timeline.json` など）は [interactive.md](interactive.md) の「出力」。
 
 ### 音量そろえ（mux。slides・interactive の両方）

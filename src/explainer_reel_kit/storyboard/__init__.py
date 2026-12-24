@@ -67,6 +67,7 @@ class ConversionError(ValueError):
 class Report:
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)   # 注意（合否に入れない。--strict でも不合格にしない）
 
     @property
     def ok(self) -> bool:
@@ -413,6 +414,13 @@ def validate_storyboard(doc: Any, base_dir: Path | None = None) -> Report:
                 seen_p.add(n)
 
     rep.warnings += subtitle_gap_warnings(doc)
+    try:   # PowerPoint 経由の見出し・画面の文字の行落ちの見込み（注意だけ）
+        from ..deck.builder import slide_text_notes
+
+        if render_mode(doc) != "interactive":   # interactive は描くときに自分で直す（--render-mode slides で作るなら make が出す）
+            rep.notes += slide_text_notes(doc)
+    except Exception:  # 見込みの失敗で check を止めない
+        pass
 
     if version in ("1.1.0", "kit-1.0.0", "kit-1.1.0", "kit-1.2.0") and "confidentiality" not in reel:
         rep.warnings.append("[confidentiality] reel.confidentiality が未記入です。未記入は confidential として扱います"

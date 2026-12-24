@@ -24,6 +24,8 @@ erkit capture examples/hello-kit.storyboard.md --serve examples/hello-page --out
 |---|---|
 | `--out <保存先>` | 画像は `<保存先>/<image.ref>`。省略時は `<撮影素材のルート>/web/<ツール名>` |
 | `--captures-root` / `--tool` | 撮影素材のルート（既定: 環境変数 `ERKIT_CAPTURES_ROOT`、無ければホームの `ExplainerReelKit/captures`）、フォルダ名（既定は reel id） |
+
+撮影の間、保存先に `.erkit-captures.lock` を置きます。ほかの erkit が同じ保存先を使っていれば撮影の前に止めます（終了コード 2）。決まりは [make.md](make.md) の「撮影素材のロック」。
 | `--serve <フォルダ>` | そのフォルダをこの PC だけで配信して撮る（127.0.0.1、空いている番号）。台本の `http://localhost:<番号>/…` と `http://127.0.0.1:<番号>/…` の先頭が配信先に置き換わる |
 | `--url-map 旧=新` | URL の先頭を置き換える（手元で起動した版を撮るとき）。`file:///…/` にもできる |
 | `--only s03 s05` | 指定したシーンだけ撮る。状態を作るため、直前の `reset: true` のシーンから操作だけ再現する |

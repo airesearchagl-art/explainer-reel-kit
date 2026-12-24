@@ -67,6 +67,32 @@ def wrap_lines(text: str, size: float, width_pt: float) -> list[str]:
     return lines
 
 
+# 行落ち（最後の行が短すぎる）を見るときに数えない文字（句読点・閉じ括弧など）
+SHORT_LINE_SKIP = frozenset("、。，．,.!?！？…‥・）」』】)］]")
+SHORT_LAST = 2   # 最後の行がこの文字数以下なら「行落ちしそう」
+
+
+def visible_len(s: str) -> int:
+    return sum(1 for ch in s if ch not in SHORT_LINE_SKIP and not ch.isspace())
+
+
+def short_last_line(text: str, size: float, width_emu: int) -> str | None:
+    """PowerPoint で最後の行が SHORT_LAST 文字以下になりそうなら、その行（見込み）。無ければ None。
+
+    PowerPoint は見込みより広く数えることがあるので、枠の幅と、ONE_LINE_MARGIN の余裕を見た幅の両方で見る
+    （1 行に収まる見込みでも、ぎりぎりなら最後の 1〜2 文字だけが折り返すことがある）。段落（改行）ごとに見る。
+    """
+    full = max((width_emu - INSET_X) / EMU_PER_PT, 1.0)
+    for para in (text or "").split("\n"):
+        if not para.strip():
+            continue
+        for width in (full, full * ONE_LINE_MARGIN):
+            lines = wrap_lines(para, size, width)
+            if len(lines) >= 2 and visible_len(lines[-1]) <= SHORT_LAST:
+                return lines[-1]
+    return None
+
+
 def one_line_scale(text: str, size: float, width_emu: int, min_scale: float = ONE_LINE_MIN_SCALE) -> float | None:
     """1 行に収まる倍率（1.0 以下、5% 刻み）。幅は ONE_LINE_MARGIN の余裕を見る。min_scale まで縮めても収まらなければ None。"""
     width_pt = max((width_emu - INSET_X) / EMU_PER_PT, 1.0) * ONE_LINE_MARGIN

@@ -110,6 +110,26 @@ output_name: u_value
 - **建築の台本では、例の辞書 `architecture` を選んでください**（`config\kit.yaml` の `voice.dictionaries: [architecture]`）。既定では使われないため、選ばないと「躯体」「端部」「A3用紙」などが誤って読まれます。辞書が置き換えるのは合成入力だけで、台本・字幕の表記は変わりません
 - 数値は根拠のあるものだけ。製品で変わる値は「目安」「およそ」と言い、範囲で示します
 
+## 動画クリップのシーン（画像の代わりに短い動画を見せる）
+
+外観の 10 秒ほどの動画などを、1 シーンの画像の枠の中に流せます（slides・interactive の両方）。台本では**画像のシーンのまま**書き、どの動画を使うかは別のファイル `clips\<reel id>.yaml` に書きます。詳しい決まりは [clips.md](../design/clips.md)。
+
+```yaml
+## s03: 外観を見る
+image:
+  source: manual
+  ref: media/s03_exterior.png       # 動画の最初のコマ（素材の段で作る: 05-visuals.md の「動画クリップ」）
+  label: 実キャプチャ               # 実際に撮った動画は 実キャプチャ、CG のウォークスルーなどは 説明用再構成図
+recipe: fade_sequence
+capture:
+  instructions: 外観の動画（clips/<reel id>.yaml）の最初のコマ
+```
+
+- **赤枠・矢印は付けません**（レシピ `highlight_box`・`arrow_move`・`morph_transition`、`recipe_params` の `mark`・`box`・`to`・`zoom`・`card` は書けない。書くと `erkit make` が合成の前に止まる）
+- **動画の音は使いません**。説明はナレーションで書きます
+- 動画がシーンより**長いと**シーンの終わりで切れ（切った秒数を警告に出す）、**短いと**最後のコマで止まります。ナレーションの長さに合う区間を、定義の `start`・`end` で選びます
+- intro・outro には使えません。interactive では、動画のシーンに場面の指定（`scenes.yaml`）を書きません
+
 ## 対になるもの（原因と対策など）
 
 構成で決めた対（[03-outline.md の「対になるものの決まり」](03-outline.md)）を、台本でも崩しません。

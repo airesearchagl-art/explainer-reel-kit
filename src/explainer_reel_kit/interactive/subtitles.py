@@ -3,6 +3,7 @@
 
 - 1 行に収まる短い字幕（幅の 8 割まで）は 1 行
 - 2 行にするときは、なるべく読点・句点の直後で、2 行の長さがそろう位置で折る
+- 2 行目が 2 文字以下（句読点は数えない）になる位置では、読点の直後でもなるべく折らない（行落ち）
 - 英数字の語の途中・行頭禁則（、。）など）・行末禁則（（「 など）では折らない
 - 3 行以上になる字幕はエラー（LayoutError）。台本から作るときは、変換器が字幕を 2 行に収まる長さに分ける
 - 読点・句点の直後で折れない字幕は、ほかの位置で折る（verify の記録に「読点以外で折った字幕」として残す）
@@ -15,7 +16,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from .engine import NO_HEAD, NO_TAIL, LayoutError, is_ascii_word, tw
+from .engine import NO_HEAD, NO_TAIL, SHORT_LAST, LayoutError, is_ascii_word, tw, visible_len
 
 SUB_SIZE = 42
 SUB_WEIGHT = 'R'
@@ -26,6 +27,7 @@ SUB_Y1 = 988             # 1 行のときの文字の上端
 SUB_Y2 = (960, 1018)     # 2 行のとき
 BREAK_AFTER = '、。'
 NON_COMMA_COST = 3000    # 読点・句点の直後以外で折るときの重み（避ける）
+SHORT_LAST_COST = 10000  # 2 行目が 2 文字以下（句読点は数えない）になる折り方の重み（読点の後でも避ける）
 
 
 def wrap_subtitle_info(text: str) -> tuple[list[str], bool]:
@@ -45,6 +47,8 @@ def wrap_subtitle_info(text: str) -> tuple[list[str], bool]:
         cost = abs(wa - wb)
         if a[-1] not in BREAK_AFTER:
             cost += NON_COMMA_COST
+        if visible_len(b) <= SHORT_LAST:
+            cost += SHORT_LAST_COST
         if best is None or cost < best_cost:
             best, best_cost = [a, b], cost
     if not best:
