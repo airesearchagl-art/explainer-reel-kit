@@ -375,7 +375,7 @@ def slide_text_notes(doc: dict) -> list[str]:
         for what, text, size, width in texts:
             tail = short_last_line(text, size, int(width))
             if tail is not None:
-                notes.append(f"[行落ち] {where} {what}: PowerPoint 経由で、最後の行が「{tail}」だけになりそうです"
+                notes.append(f"[行落ち] {where} {what}: slides（PowerPoint 経由）で作るとき、最後の行が「{tail}」だけになりそうです"
                              "（見込み。文は変えていません）。文を短くするか、区切りで改行してください"
                              "（docs/guide/06-review.md の行落ち）")
     return notes

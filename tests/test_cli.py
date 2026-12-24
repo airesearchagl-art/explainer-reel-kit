@@ -118,3 +118,17 @@ def test_check_notes_short_last_line_for_powerpoint(tmp_path, capsys):
     assert main(["check", "--strict", str(p)]) == 0              # 注意は合否に入れない
     capsys.readouterr()
     assert main(["check", str(EXAMPLE)]) == 0 and "注意" not in capsys.readouterr().out
+
+
+def test_check_notes_skip_interactive_storyboard(tmp_path, capsys):
+    """台本の render_mode が interactive なら、PowerPoint の行落ちの注意は出さない（描くときに直す）。"""
+    from explainer_reel_kit.deck.builder import TEXT_BOX
+
+    screen = _short_tail_text(20, int(TEXT_BOX[2]))
+    text = EXAMPLE.read_text(encoding="utf-8")
+    text = text.replace("on_screen_text: シーンごとに 見出し・画像・ナレーション", f"on_screen_text: {screen}", 1)
+    text = text.replace("schema_version: kit-1.0.0", "schema_version: kit-1.2.0\nrender_mode: interactive", 1)
+    p = tmp_path / "note.storyboard.md"
+    p.write_text(text, encoding="utf-8")
+    assert main(["check", str(p)]) == 0
+    assert "[行落ち]" not in capsys.readouterr().out

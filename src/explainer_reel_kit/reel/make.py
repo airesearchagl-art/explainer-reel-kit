@@ -727,6 +727,10 @@ class Maker:
     def release_captures_lock(self) -> None:
         lock = getattr(self, "_captures_lock", None)
         if lock is not None:
+            def warn(m: str) -> None:
+                self.log(f"[make] 注意: {m}")
+                self.run.setdefault("warnings", []).append(m)
+            lock.warn = warn
             lock.release()
             self._captures_lock = None
 

@@ -417,7 +417,8 @@ def validate_storyboard(doc: Any, base_dir: Path | None = None) -> Report:
     try:   # PowerPoint 経由の見出し・画面の文字の行落ちの見込み（注意だけ）
         from ..deck.builder import slide_text_notes
 
-        rep.notes += slide_text_notes(doc)
+        if render_mode(doc) != "interactive":   # interactive は描くときに自分で直す（--render-mode slides で作るなら make が出す）
+            rep.notes += slide_text_notes(doc)
     except Exception:  # 見込みの失敗で check を止めない
         pass
 

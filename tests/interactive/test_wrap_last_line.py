@@ -55,7 +55,8 @@ def test_ascii_words_are_not_split():
     text = "ダミーの説明を書いて MP4 ができます。"
     maxw = tw(text[:-2], "R", 40) + 0.1
     out = wrap_text(text, "R", 40, maxw)
-    assert visible_len(out[-1]) >= 3 and "MP" not in out[-1][:2] or "MP4" in "".join(out)
+    assert visible_len(out[-1]) >= 3
+    assert "".join(out) == text and any("MP4" in line for line in out)   # MP4 を 2 行に割らない
     assert all(not (a[-1:].isalnum() and a[-1:].isascii() and b[:1].isalnum() and b[:1].isascii())
                for a, b in zip(out, out[1:]))
 
