@@ -5,6 +5,7 @@
 - 画像は ``<保存先>/<image.ref>``。``marks`` を書いたシーンは画像の隣に ``<画像名>.marks.json``
 - 結果は ``<保存先>/capture-web-result.json``。失敗したシーンは理由を記録して次へ進む
 - 社外秘（confidential）の台本は、この PC の中の URL（file://・localhost・127.0.0.1）しか撮らない
+- ファイルを選ぶ操作（``set_files``）が読めるのは、操作定義のフォルダの中だけ（``files.py``）
 
 書き方は ``docs/design/capture-web.md``。
 """
@@ -25,6 +26,7 @@ import yaml
 from ... import browser as br
 from ... import marks as mk
 from ... import storyboard as sb
+from .files import check_files, set_files
 from .serve import is_local_url, rebase_local, serve_dir
 
 RESULT_NAME = "capture-web-result.json"
@@ -53,6 +55,7 @@ OPS: dict[str, tuple[set[str], set[str]]] = {
     "scroll_to": ({"selector"}, {"block", "offset"}),
     "scroll": ({"y"}, set()),
     "select": ({"selector", "value"}, set()),
+    "set_files": ({"selector", "files"}, set()),
 }
 LOAD_STATES = {"load", "domcontentloaded", "networkidle"}
 WAIT_STATES = {"attached", "detached", "visible", "hidden"}
@@ -139,7 +142,7 @@ def _is_value(v: Any) -> bool:
     return isinstance(v, (str, int, float)) and not isinstance(v, bool)
 
 
-def _check_op(op: Any, where: str, errors: list[str]) -> None:
+def _check_op(op: Any, where: str, errors: list[str], base_dir: Path | None = None) -> None:
     if not isinstance(op, dict) or "op" not in op:
         errors.append(f"{where}: 操作は `op:` を持つ項目で書いてください")
         return
@@ -177,6 +180,8 @@ def _check_op(op: Any, where: str, errors: list[str]) -> None:
         errors.append(f"{where}: wait.ms は 0 以上の整数にしてください")
     if name == "goto" and "url" in op and not str(op["url"]).startswith(URL_SCHEMES):
         errors.append(f"{where}: goto.url は http(s):// か file:// で始めてください")
+    if name == "set_files" and "files" in op:
+        errors.extend(f"{where}: set_files.files {e}" for e in check_files(op["files"], base_dir))
 
 
 def _check_shot(shot: Any, where: str, errors: list[str]) -> None:
@@ -220,8 +225,10 @@ def _check_marks(marks: Any, where: str, errors: list[str]) -> None:
             errors.append(f"{w}: セレクタ（文字列）か、セレクタの並び（1つの枠にまとめる）で書いてください")
 
 
-def validate_actions(data: Any) -> list[str]:
-    """操作定義そのものの検証（台本とは突き合わせない）。"""
+def validate_actions(data: Any, base_dir: Path | None = None) -> list[str]:
+    """操作定義そのものの検証（台本とは突き合わせない）。
+
+    base_dir（操作定義のフォルダ）を渡すと、``set_files`` のファイルがその中にあるかも確かめる。"""
     errors: list[str] = []
     if not isinstance(data, dict):
         return ["操作定義の最上位は項目（mapping）で書いてください"]
@@ -265,7 +272,7 @@ def validate_actions(data: Any) -> list[str]:
             errors.append(f"{where}: actions は並び（- op: ...）で書いてください")
             acts = []
         for i, op in enumerate(acts, 1):
-            _check_op(op, f"{where}.actions[{i}]", errors)
+            _check_op(op, f"{where}.actions[{i}]", errors, base_dir)
         _check_shot(sc.get("shot"), where, errors)
         _check_marks(sc.get("marks"), where, errors)
     return errors
@@ -281,9 +288,9 @@ class CheckReport:
         return not self.errors
 
 
-def crosscheck(doc: dict[str, Any], actions: dict[str, Any]) -> CheckReport:
+def crosscheck(doc: dict[str, Any], actions: dict[str, Any], base_dir: Path | None = None) -> CheckReport:
     """台本と操作定義の突き合わせ（未定義シーン・余分なシーン・reel id・台本が参照する mark）。"""
-    rep = CheckReport(errors=validate_actions(actions))
+    rep = CheckReport(errors=validate_actions(actions, base_dir))
     if not rep.ok:
         return rep
     reel_id = doc["reel"]["id"]
@@ -310,6 +317,10 @@ def crosscheck(doc: dict[str, Any], actions: dict[str, Any]) -> CheckReport:
                 rep.errors.append(
                     f"{sc['id']}: 台本の recipe_params が参照する mark「{name}」が操作定義にありません"
                     f"（定義済み: {', '.join(sorted(defined_marks)) or 'なし'}）")
+        ops = [op["op"] for op in spec.get("actions") or []]
+        if "set_files" in ops and "wait_for" not in ops[len(ops) - ops[::-1].index("set_files"):]:
+            rep.warnings.append(f"{sc['id']}: set_files の後に wait_for がありません"
+                                "（読み込みの完了は待たないので、読み込んだ後に出る部品を wait_for で待ってください）")
     if not web_ids:
         rep.warnings.append("台本に web シーンがありません")
     elif web_ids[0] in defined and not actions["scenes"][web_ids[0]].get("reset", False):
@@ -513,7 +524,7 @@ def run_capture(
     reel_id = doc["reel"]["id"]
     actions_path = Path(actions_path) if actions_path else default_actions_path(storyboard, reel_id)
     actions = load_actions(actions_path)
-    rep = crosscheck(doc, actions)
+    rep = crosscheck(doc, actions, actions_path.parent)
     if not rep.ok:
         raise CaptureError("操作定義が台本と合いません:\n  " + "\n  ".join(rep.errors))
     for w in rep.warnings:
@@ -587,7 +598,15 @@ def run_capture(
                         page.goto(url, wait_until="load", timeout=timeout)
                         cur_url = url
                     for op in spec.get("actions", []) or []:
-                        run_op(page, op, url, timeout)
+                        if op["op"] == "set_files":
+                            names, warns = set_files(page, op, actions_path.parent, timeout, log=log,
+                                                     confidential=sb.confidentiality(doc) == sb.CONFIDENTIAL)
+                            rec.setdefault("files", []).extend(names)
+                            notes.extend(warns)
+                            for w in warns:
+                                log(f"WARN {sc['id']}: {w}")
+                        else:
+                            run_op(page, op, url, timeout)
                     mark_errors: list[str] = []
                     if st.shoot:
                         mpath = mk.marks_path(dest)
