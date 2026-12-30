@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import subprocess
 import time
 from concurrent.futures import ProcessPoolExecutor
@@ -185,6 +186,8 @@ def render_segment(r: Renderer, a: int, b: int, out: Path, ffmpeg: str = 'ffmpeg
     t0 = time.time()
     try:
         for fr in range(a, b):
+            if _STOP:
+                raise KeyboardInterrupt
             ops = r.build_ops(fr)
             if ops != prev:
                 data = raster(ops).tobytes()
@@ -211,10 +214,13 @@ def render_segment(r: Renderer, a: int, b: int, out: Path, ffmpeg: str = 'ffmpeg
 
 
 _WORKER: Renderer | None = None
+_STOP: list[int] = []   # 描画の子の処理に Ctrl+C が届いた印
 
 
 def _init_worker(project: Project) -> None:
+    """描画の子の処理の始め。Ctrl+C は子にも届くので、印だけ付けて、描いている区間を片付けて止まる（エラー文を出さない）。"""
     global _WORKER
+    signal.signal(signal.SIGINT, lambda *_: _STOP.append(1))
     _WORKER = Renderer(project)
 
 

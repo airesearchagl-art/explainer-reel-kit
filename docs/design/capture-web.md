@@ -43,6 +43,11 @@ erkit capture examples/hello-kit.storyboard.md --serve examples/hello-page --out
 - `capture.viewport` を書いていないシーンは、直前のシーンの viewport を引き継ぎます。違う viewport を書いたシーンは開き直しになります（結果の `notes` に記録）
 - 失敗したシーンは理由を記録して次へ進みます。直後のシーンには「状態が想定と違う可能性」の注記が付きます
 
+### 途中で止める（Ctrl+C）
+
+- どこまで撮れたかと、残りだけ撮るときの `--only` を表示します（終了コード 130）
+- 撮れたシーンの画像は残ります。画像を書いている途中だったシーンの画像と注釈位置は消します（途中までの画像を次に使わないため）。ロックは外します
+
 ### 結果（capture-web-result.json）
 
 `ok` / `failed` の件数と、シーンごとの `status`（ok / failed / prepared＝`--only` で操作だけ再現）・`path`・`width`/`height`・`url`・`marks_path`・`marks`・`elapsed_sec`、失敗時は `error`。

@@ -208,7 +208,7 @@ erkit diagram 台本 --only s02                                         # 一部
 | `<出力先>/diagram-result.json` | シーンごとの状態（ok / failed）・理由・注記、`network: blocked` |
 | `--overlay` の PNG | 枠を描き込んだ確認画像（枠が指したい部品に重なっているかを目で確かめる） |
 
-終了コード: 0 すべて描けた / 1 失敗したシーンがある / 2 台本・HTML の不備で始められない（ブラウザが起動できないときも 2）。
+終了コード: 0 すべて描けた / 1 失敗したシーンがある / 2 台本・HTML の不備で始められない（ブラウザが起動できないときも 2） / 130 人が Ctrl+C で止めた。
 ブラウザは Playwright の Chromium（`python -m playwright install chromium`）か、`--channel msedge`（Windows の Edge）。
 
 生成した PNG・marks.json・結果は commit しません（`.gitignore`）。

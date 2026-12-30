@@ -413,7 +413,7 @@ def record(url: str, reel_id: str, out: Path, *, start: int = 1, viewport: dict[
                 for p in problems:
                     log(f"WARN 再生の確かめ: {p}")
         finally:
-            browser.close()
+            br.close(browser)
     out.parent.mkdir(parents=True, exist_ok=True)
     text = dump_actions(data, asked_url, warnings + [f"再生の確かめ: {p}" for p in problems])
     with out.open("x", encoding="utf-8", newline="\n") as f:   # 既存のファイルは上書きしない

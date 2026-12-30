@@ -79,6 +79,10 @@ erkit make <台本> [--serve 撮影するページのフォルダ] [--label 一�
 
 interactive の出力（`<output_name>.srt`・`checks/`・`work/render-timeline.json` など）は [interactive.md](interactive.md) の「出力」。
 
+### 出来上がりの MP4 の名前（mux）
+
+`<output_name>.part.mp4` に書き、できてから `<output_name>.mp4` に替える。途中で止めても失敗しても、作りかけは残さず、前に完成した MP4 は変えない。前の MP4 を再生したままで替えられないときは、閉じるように伝えて失敗にする。
+
 ### 音量そろえ（mux。slides・interactive の両方）
 
 - 連結したナレーションのトラック全体を測り、1 回目の測定値から決めた量で一律に上げ下げし、オーバーサンプリングした true peak リミッター（-2.0 dBTP。AAC にしたときの上がり分の余裕）で抑えて、-16 LUFS・true peak -1.5 dBTP 以下にそろえる。リミッターで小さくなった分は測り直して足す（3 回まで）
@@ -93,20 +97,27 @@ interactive の出力（`<output_name>.srt`・`checks/`・`work/render-timeline.
 
 ### 記録（run.json）
 
-`format: explainer-reel-kit/run@1`。区分（`confidentiality`）、映像の作り方（`render_mode`: `mode`・`source`）、`--offline`、ネットワークの確かめの結果（`network_checks`）、声とクレジット、前提の確かめ（`prereq`）、段ごとの結果（`stages.<段>.status` = ok / skipped / failed と中身）、作ったファイル、注意（`warnings`）、失敗したときの再開のコマンド（`resume`）。
+`format: explainer-reel-kit/run@1`。区分（`confidentiality`）、映像の作り方（`render_mode`: `mode`・`source`）、`--offline`、ネットワークの確かめの結果（`network_checks`）、声とクレジット、前提の確かめ（`prereq`）、段ごとの結果（`stages.<段>.status` = ok / skipped / needs_review / failed / interrupted と中身）、作ったファイル、注意（`warnings`）、失敗・中断したときの再開のコマンド（`resume`）。
+
+全体の `status`: `running`（実行中）/ `done` / `needs_export`（.pptx まで作った）/ `failed` / `interrupted`（Ctrl+C で止めた）。`running` のまま `erkit` が動いていなければ、強制終了などで記録を書けずに終わったもの。
 
 ### 再開（--from）
 
 - 段が失敗すると、`run.json` の `resume` と画面に「直したら、そこから」のコマンドが出る（`erkit make <台本> --from <段> --out-dir <出力フォルダ>`）
+- **Ctrl+C で止めたとき**も同じ: `run.json` の `status` とその段が `interrupted` になり、`resume` と画面に「続きから作る」のコマンドが出る（終了コード 130。どの段でも同じ）。ブラウザや ffmpeg にも Ctrl+C が届いて先に終わり、片付けで別の例外が起きても、失敗ではなく中断として記録する
+  - `voice`: 止める前に合成の終わったナレーション（`durations.json` に記録のあるもの）は、続きでそのまま使う。WAV とその記録は、途中で止めても必ずそろえて書く
+  - `capture`: 続きでは、はじめから撮り直す
 - `--out-dir` を省略すると、出力先のルートで、この台本（reel id）の最後の実行を探す
 - `--from <段>` は、それより前の段が前回 ok か省略で終わっているときだけ使える。`--from verify` は interactive だけ
-- `--render-mode` で作り方を選んだ実行は、再開のコマンドにも `--render-mode` が付く
+- 再開のコマンドには、作り始めた時の引数をすべて書く（`--speaker`・`--captures-root`・`--engine-url`・`--url-map`・`--config`・`--dictionary`・`--render-mode`・`--force` など）。出力フォルダが決まると要らない `--label`・`--output-root` だけ省く。引数は `MakeOptions` の項目の定義（`_flag`）から作るので、引数を足すときはそこに名前を書く（書き忘れると `tests/test_resume_command.py` が失敗する）
+  - 空白・日本語・記号を含む値は囲む。Windows では PowerShell、ほかの OS では sh に、そのまま貼れる形
+  - 書いた引数の値（フォルダ・URL）は、画面と `run.json` にそのまま残る。URL にパスワードやトークンを入れない。環境変数（`ERKIT_CAPTURES_ROOT` など）で変えた設定は入らないので、同じウィンドウで続ける
 - 作り方: `--from` で `--render-mode` を付けなければ、前回の `run.json` の `render_mode` を使う（0.5.1 から。前は台本の指定に戻っていた）。`--render-mode` が前回と違えば、出力フォルダを書き換えずに止める（終了コード 2。新しい出力フォルダで作り直す）
 - やり直した段が終わると、その段の前回の警告を `run.json` の `warnings` から外す（ほかの段の警告は残す。段ごとに `stages.<段>.warnings_added` に足した警告を記録する。まだ外していない前回の警告は、その段が成功するまで `run.json` の `pending_warnings` に持ち続けるので、やり直しが途中の段で失敗しても、次の `--from` で外せる。0.5.1 より前の記録は、verify の「検証が要確認です（」の警告だけを見分ける）
 - `--out-dir`・`--from` の出力フォルダは、相対パスでも絶対パスにしてから使う（0.5.1 から。前は interactive の中間データの静止画のパスが相対のままになり、静止画を見つけられなかった）
 - Windows 以外で .pptx まで作ったものは、Windows で `--from export` から MP4 にできる
 
-終了コード: 0 できた（slides で Windows 以外のとき .pptx まで作っても 0。interactive の検証が要確認でも 0） / 1 前提が足りない・社外秘の確かめで止めた・段が失敗した / 2 引数・台本・scenes.yaml の誤り。
+終了コード: 0 できた（slides で Windows 以外のとき .pptx まで作っても 0。interactive の検証が要確認でも 0） / 1 前提が足りない・社外秘の確かめで止めた・段が失敗した / 2 引数・台本・scenes.yaml の誤り / 130 人が Ctrl+C で止めた。
 
 ## 書き出し（Export-PptxToVideo.ps1）
 

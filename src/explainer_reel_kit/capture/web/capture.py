@@ -23,6 +23,7 @@ from typing import Any, Callable
 
 import yaml
 
+from ...interrupt import from_interrupt
 from ... import browser as br
 from ... import marks as mk
 from ... import storyboard as sb
@@ -506,6 +507,34 @@ def _first_line(e: Exception) -> str:
     return f"{type(e).__name__}: {s.splitlines()[0] if s else ''}"
 
 
+class CaptureInterrupted(KeyboardInterrupt):
+    """撮影を Ctrl+C で止めた。文は、どこまで撮れたか。targets は撮るシーン、remaining はそのうち撮れていないシーンの id。"""
+
+    def __init__(self, message: str, targets: list[str], remaining: list[str]):
+        super().__init__(message)
+        self.targets, self.remaining = targets, remaining
+
+
+@dataclass
+class _Progress:
+    """どこまで撮れたか（Ctrl+C で止めたときの表示と片付けに使う）。"""
+
+    targets: list[str] = field(default_factory=list)
+    done: list[str] = field(default_factory=list)
+    writing: Path | None = None   # 画像と注釈位置を書いている途中のシーンの画像
+
+    def interrupted(self) -> CaptureInterrupted:
+        if self.writing is not None:   # 途中までの画像や、注釈位置と食い違う画像を残さない
+            for p in (self.writing, mk.marks_path(self.writing)):
+                with contextlib.suppress(OSError):
+                    p.unlink(missing_ok=True)
+        rest = [i for i in self.targets if i not in self.done]
+        text = "撮影を途中で止めました（Ctrl+C）"
+        if self.targets:
+            text += f"。撮れたシーン: {'・'.join(self.done) or 'なし'}（{len(self.targets)} 件のうち {len(self.done)} 件）"
+        return CaptureInterrupted(text, self.targets, rest)
+
+
 def run_capture(
     storyboard: Path,
     out_root: Path,
@@ -518,7 +547,19 @@ def run_capture(
     serve: Path | None = None,
     log: Callable[[str], None] = print,
 ) -> dict[str, Any]:
-    """撮影して結果 dict を返す（結果 JSON も保存する）。台本・操作定義の不備は CaptureError。"""
+    """撮影して結果 dict を返す（結果 JSON も保存する）。台本・操作定義の不備は CaptureError、Ctrl+C は CaptureInterrupted。"""
+    progress = _Progress()
+    try:
+        return _run_capture(storyboard, out_root, actions_path, only, url_map, channel, executable, headed, serve,
+                            log, progress)
+    except (KeyboardInterrupt, Exception) as e:
+        if from_interrupt(e):   # ブラウザが先に終わったときの例外も、Ctrl+C として知らせる
+            raise progress.interrupted() from None
+        raise
+
+
+def _run_capture(storyboard, out_root, actions_path, only, url_map, channel, executable, headed, serve, log,
+                 progress: _Progress) -> dict[str, Any]:
     storyboard = Path(storyboard)
     doc = load_storyboard(storyboard)
     reel_id = doc["reel"]["id"]
@@ -530,6 +571,7 @@ def run_capture(
     for w in rep.warnings:
         log(f"WARN {w}")
     steps = plan(doc, actions, only)
+    progress.targets = [st.scene["id"] for st in steps if st.shoot]
     url_map = url_map or []
     if serve is not None and not Path(serve).is_dir():
         raise CaptureError(f"--serve のフォルダがありません: {serve}")
@@ -620,6 +662,7 @@ def run_capture(
                         page.wait_for_timeout(settle)
                         prep = _prepare_shot(page, spec.get("shot"), timeout)
                         measured = measure_marks(page, spec.get("marks") or {}, timeout)
+                        progress.writing = dest
                         _shoot(page, prep, dest, timeout)
                         w, h = png_size(dest)
                         rec.update({"path": str(dest), "width": w, "height": h})
@@ -627,6 +670,7 @@ def run_capture(
                             ok_marks, mark_errors = mk.to_image(measured, prep["origin"], scale, w, h)
                             mk.write(mpath, mk.build_doc(sc["id"], "web", dest, (w, h), ok_marks))
                             rec.update({"marks_path": str(mpath), "marks": sorted(ok_marks)})
+                        progress.writing = None
                     rec["url"] = page.url
                     if mark_errors:
                         rec["status"] = "failed"
@@ -636,18 +680,20 @@ def run_capture(
                     rec["status"] = "failed"
                     rec["error"] = _first_line(e)
                     prev_failed = True
+                    progress.writing = None
                 rec["elapsed_sec"] = round(time.perf_counter() - t0, 2)
                 if notes:
                     rec["notes"] = notes
                 results.append(rec)
+                if rec["status"] == "ok":
+                    progress.done.append(sc["id"])
                 head = {"ok": "OK  ", "failed": "FAIL", "prepared": "prep"}[rec["status"]]
                 extra = f"{rec.get('width')}x{rec.get('height')} {ref}" if rec["status"] == "ok" else rec.get("error", "")
                 if rec["status"] == "ok" and rec.get("marks"):
                     extra += f" marks={','.join(rec['marks'])}"
                 log(f"{head} {sc['id']} ({rec['elapsed_sec']}s) {extra}")
         finally:
-            version = browser.version
-            browser.close()
+            version = br.close(browser)
 
     shot_recs = [r for r in results if r["status"] != "prepared"]
     summary = {

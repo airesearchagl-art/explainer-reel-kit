@@ -1,7 +1,7 @@
 """``erkit`` コマンドの入口。
 
 終了コード: 0 成功 / 1 台本が不合格・読めない、撮影・説明図で失敗したシーンがある / 2 引数の誤り・台本や操作定義の不備で始められない・
-まだ実装していないサブコマンド。
+まだ実装していないサブコマンド / 130 人が Ctrl+C で止めた。
 """
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from typing import Sequence
 from . import __version__
 from . import storyboard as sb
 from . import doctor
+from .interrupt import EXIT_INTERRUPTED, MESSAGE, exit_interrupted, from_interrupt
 from .deck import cli as deck_cli
 from .llm import cli as llm_cli
 from .narration import cli as narration_cli
@@ -147,6 +148,12 @@ def _cmd_capture(args) -> int:
     except CapturesBusy as e:
         print(f"ERROR {e}", file=sys.stderr)
         return 2
+    except wc.CaptureInterrupted as e:   # ロックは外れている
+        print(str(e), file=sys.stderr)
+        print("  もう一度同じコマンドを実行すると、はじめから撮り直します", file=sys.stderr)
+        if e.remaining and e.remaining != e.targets:
+            print(f"  残りだけ撮るなら、--only {' '.join(e.remaining)} を付けます", file=sys.stderr)
+        return EXIT_INTERRUPTED
     result = Path(res["assets_root"]) / wc.RESULT_NAME
     print(f"撮影 {res['ok']} 件 / 失敗 {res['failed']} 件 → {result}")
     if args.overlay:
@@ -240,6 +247,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.cmd is None:
         parser.print_help()
         return 2
+    try:
+        code = _dispatch(args)
+        return exit_interrupted() if code == EXIT_INTERRUPTED else code
+    except (KeyboardInterrupt, Exception) as e:
+        if not from_interrupt(e):
+            raise
+        exit_interrupted()
+        print(MESSAGE, file=sys.stderr)
+        return EXIT_INTERRUPTED
+
+
+def _dispatch(args) -> int:
     if args.cmd == "check":
         return _cmd_check(args)
     if args.cmd == "convert":

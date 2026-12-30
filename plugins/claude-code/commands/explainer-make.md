@@ -50,4 +50,5 @@ erkit make samples/u-value/u-value.storyboard.md --serve samples/u-value/app --a
 - 終了コード 0 → 出力フォルダ（表示に出る）の MP4・.pptx・`work/check/overlay.png` を人に見てもらう。動画の公開はしない
 - 終了コード 1 → 失敗した段と理由を読み、表示の「直したら、そこから」のコマンド（`--from` 付き）を人に示す。原因を直してから、そのコマンドで続ける。ナレーションを書き換えた後は `--force` が要る
 - 終了コード 2 → 引数か台本の誤り。直してもう一度
+- 終了コード 130 → 人が Ctrl+C で止めた（失敗ではない）。続けるかを人に聞き、表示の「続きから作る」のコマンドで続ける
 - Windows 以外では .pptx まで作って止まる（正しい動き）。Windows で `--from export` で続けると伝える

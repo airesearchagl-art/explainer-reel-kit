@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from reel_helpers import CREDIT_VOICE_ID, FakeEngine, ffprobe_sec, make_black_vi
 from explainer_reel_kit import storyboard as sb
 from explainer_reel_kit.config import KitConfig, VoiceCredit
 from explainer_reel_kit.narration.adapter import slide_ids
+from explainer_reel_kit.reel import mux as mux_mod
 from explainer_reel_kit.reel.make import Hooks, MakeError, MakeOptions, MakeStop, Maker
 from explainer_reel_kit.reel.mux import (
     MAX_MORPH_EXTRA_SEC,
@@ -387,3 +389,57 @@ def test_video_without_morph_keeps_old_warning(tmp_path):
     mux_stage = res.run["stages"]["mux"]
     assert mux_stage["morph_count"] == 0 and mux_stage["drift_corrected"] is False
     assert any("ずれています" in w for w in res.warnings)
+
+
+# ------------------------------------------------------------------ 途中で止めたとき・失敗したとき
+
+def _stopping_runner(folder: Path, how: str, seen: list):
+    """出来上がりの MP4 を書く ffmpeg の途中（数バイト書いた所）で止まる・失敗する。ほかの ffmpeg はそのまま動かす。"""
+    def run(cmd):
+        target = Path(cmd[-1])
+        if target.suffix != ".mp4" or target.parent != folder:
+            return mux_mod._run(cmd)
+        seen.append(cmd)
+        target.write_bytes(b"half")
+        if how == "ctrl-c":
+            raise KeyboardInterrupt
+        return subprocess.CompletedProcess(cmd, 1, "", "disk full")
+    return run
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("how,error", [("ctrl-c", KeyboardInterrupt), ("fail", MuxError)])
+@pytest.mark.parametrize("loudness", [True, False])
+@pytest.mark.parametrize("before", [None, b"finished"])
+def test_unfinished_video_never_gets_the_final_name(tmp_path, how, error, loudness, before):
+    res = _build(tmp_path)
+    folder, seen = tmp_path / "video", []
+    folder.mkdir()
+    silent, out = tmp_path / "silent.mp4", folder / "動画.mp4"
+    make_black_video(silent, pptx_total_sec(res.pptx))
+    if before:
+        out.write_bytes(before)
+    args = (silent, res.pptx, slide_ids(_doc()), res.durations, out)
+    with pytest.raises(error):
+        mux_mod.mux(*args, overwrite=True, loudness=loudness, runner=_stopping_runner(folder, how, seen))
+    assert {p.name: p.read_bytes() for p in folder.iterdir()} == ({out.name: before} if before else {})
+    want = mux_mod.movie_timescale_args("ffmpeg")
+    assert len(seen) == 1 and [x for x in want if x in seen[0]] == want
+    mux_mod.mux(*args, overwrite=True, loudness=loudness)       # やり直すとできる。作りかけの名前は残らない
+    assert [p.name for p in folder.iterdir()] == [out.name]
+    assert ffprobe_sec(out, "v:0") == pytest.approx(pptx_total_sec(res.pptx), abs=0.1)
+
+
+def test_finished_as_keeps_the_old_file_when_it_cannot_be_replaced(tmp_path, monkeypatch):
+    """Windows で、前の動画を再生したままのとき。"""
+    out = tmp_path / "a.mp4"
+    out.write_bytes(b"old")
+
+    def refuse(*a):
+        raise PermissionError("使用中")
+
+    monkeypatch.setattr(mux_mod.os, "replace", refuse)
+    with pytest.raises(MuxError, match="再生中"):
+        with mux_mod.finished_as(out) as part:
+            part.write_bytes(b"new")
+    assert [(p.name, p.read_bytes()) for p in tmp_path.iterdir()] == [("a.mp4", b"old")]
