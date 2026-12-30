@@ -9,6 +9,7 @@
 - Shift＋クリック: その部品を mark（赤枠・矢印の位置）にする。名前を入力する（英小文字・数字・_）。
   名前の後に ^ を付けると 1 つ上の要素（^^ で 2 つ上）を mark にする
 - F10 またはウィンドウを閉じる: 記録を終える（F8 で区切っていない最後の操作は捨てる）
+- ファイルを選ぶ部品は、操作にはせず「set_files を手で書く」という注意を残す（ブラウザはファイルの場所を教えないため）
 
 セレクタの優先順: data-testid → role＋名前 → テキスト → テキストを手がかりにした祖先 → CSS（最後の手段。警告付き）。
 記録後、新しいページで操作を再生して、各セレクタが 1 つの要素に決まるかを確かめる（--no-verify で省略）。
@@ -160,6 +161,7 @@ RECORDER_JS = r"""
     const el = e.target; if (!(el instanceof Element)) return;
     const t = el.tagName.toLowerCase(), type = (el.type || '').toLowerCase();
     if (t === 'select') send({type: 'select', value: el.value, ...describe(el)});
+    else if (t === 'input' && type === 'file') send({type: 'file', ...describe(el)});   // ファイルの名前は送らない
     else if ((t === 'input' && !['checkbox', 'radio', 'button', 'submit', 'reset', 'file'].includes(type)) || t === 'textarea')
       send({type: 'fill', value: el.value, commit: enterOn === el ? 'enter' : 'blur', ...describe(el)});
     enterOn = null;
@@ -232,6 +234,11 @@ def events_to_actions(events: list[dict[str, Any]], reel_id: str, *, start: int 
                 cur_actions[-1] = op
             else:
                 cur_actions.append(op)
+            cur_notes += [f"{p.selector}: {w}" for w in p.warnings]
+        elif t == "file":
+            p = pick_selector(ev)
+            cur_notes.append(f"ファイルを選ぶ操作は記録していません。op: set_files（selector: {p.selector}）を手で書き、"
+                             "ファイルを選ぶ窓を開くだけの click は消してください")
             cur_notes += [f"{p.selector}: {w}" for w in p.warnings]
         elif t == "mark":
             name = (ev.get("name") or "").strip()

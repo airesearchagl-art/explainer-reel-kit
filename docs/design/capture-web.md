@@ -34,7 +34,7 @@ erkit capture examples/hello-kit.storyboard.md --serve examples/hello-page --out
 | `--headed` | 画面を表示して動きを見ながら実行 |
 
 - 撮った画像は日付を付けず、撮り直したら上書きします。リポジトリには入れません
-- **社外秘（confidential）の台本は、この PC の中の URL（`file://`・`localhost`・`127.0.0.1`）しか撮りません**。`--url-map`・`--serve` で置き換えた後の URL で確かめ、外の URL があればブラウザを開く前に止めます
+- **社外秘（confidential）の台本は、この PC の中の URL（`file://`・`localhost`・`127.0.0.1`）しか撮りません**。`--url-map`・`--serve` で置き換えた後の URL で確かめ、外の URL があればブラウザを開く前に止めます。`file://サーバー名/…`（ほかの PC の共有フォルダ）は外として扱います。共有フォルダのページは、`--serve <フォルダ>` で配信すれば撮れます
 - 終了コード: 0 すべて撮れた / 1 失敗したシーンがある・`--check` が不合格 / 2 台本・操作定義の不備で始められない
 
 ### シーン間の状態
@@ -51,6 +51,7 @@ erkit capture examples/hello-kit.storyboard.md --serve examples/hello-page --out
 ### 結果（capture-web-result.json）
 
 `ok` / `failed` の件数と、シーンごとの `status`（ok / failed / prepared＝`--only` で操作だけ再現）・`path`・`width`/`height`・`url`・`marks_path`・`marks`・`elapsed_sec`、失敗時は `error`。
+`set_files` でファイルを選んだシーンには `files`（選んだファイルの名前だけ。フォルダのパスは残さない）、注意があれば `notes`。
 
 ## 画面の大きさ — 動画で文字が読めるように
 
@@ -99,6 +100,7 @@ erkit record --url http://localhost:8000/ --serve examples/hello-page --reel hel
 | クリック | `click`（ボタン・リンク・タブなど） |
 | 入力して Enter、またはフォーカスを外す | `fill`（`commit: enter` / `blur`）。同じ欄に続けて入力したら最後の値だけ |
 | `<select>` で選ぶ | `select` |
+| ファイルを選ぶ | 操作にはならない。ブラウザは選んだファイルの場所を教えないので、`set_files` を手で書くよう、シーンの `note` に残す |
 | **F8** | ここまでを 1 シーンとして区切る（`s01`, `s02`, …）。その時点のスクロール位置を `scroll` に入れ、画面全体を撮影する指定（`shot: viewport`）にする |
 | **Shift＋クリック** | その部品を mark（赤枠・矢印の位置）にする。名前（英小文字・数字・_）を入力。**名前の後に `^` を付けると 1 つ上の要素**（`^^` で 2 つ上。小さな文字ではなくカード全体を囲みたいとき） |
 | **F10**、またはウィンドウを閉じる | 記録を終える（最後に F8 で区切っていない操作は捨てる） |
@@ -157,9 +159,37 @@ scenes:
 | `scroll_to` | `selector`, `block`（start / center / end）, `offset`（px） | 要素が見える位置へスクロール |
 | `scroll` | `y` | ページ先頭からの位置へスクロール |
 | `select` | `selector`, `value` | `<select>` で option の value を選ぶ |
+| `set_files` | `selector`, `files` | `<input type="file">` でファイルを選ぶ（次の節） |
 
 セレクタは Playwright の書式（CSS に `:has-text()`・`:text-is()`、`text=...` など）。
 各シーン・各操作に `note:` を書いてよい（実行には使わない）。
+
+### ファイルを選ぶ（set_files）
+
+ファイルを読み込むと始まる画面を撮るときに使う。ファイルを選ぶ窓は開かず、ページには人が選んだときと同じように届く。
+
+```yaml
+actions:
+  - op: set_files
+    selector: '[data-testid="file-input"]'   # <input type="file">。画面に出ていない部品でもよい
+    files: inputs/sample.pdf                 # 操作定義のフォルダからの相対パス。複数なら [a.pdf, b.pdf]
+  - op: wait_for                             # 読み込みの完了は待たないので、読み込んだ後に出る部品で待つ
+    selector: '[data-testid="result"]'
+```
+
+- **読めるのは操作定義のフォルダの中だけ**。絶対パス・`..`・フォルダの外を指すリンクは不合格。区切りは `/`
+- ファイルの有無と場所は `--check` でも確かめる。同じシーンの後ろに `wait_for` が無ければ警告
+- **社外秘（confidential）の台本**では、選ぶ直前に、開いているページ（部品が埋め込みの枠の中なら、その枠も）がこの PC の中の URL かを確かめ、違えばファイルを渡さずにシーンを失敗にする。`click` などで外のページへ移っていることがあるため。渡した後に、ページのツール自身がファイルを外へ送ることまでは止められないので、社外秘のファイルは中身の分かるツールだけで使う
+- 一般（general）の台本で外のページに渡すときは、ファイルの名前と行き先を表示する
+
+| 場合 | 扱い |
+|---|---|
+| 部品が無い・`<input type="file">` ではない・使えない状態（disabled）・フォルダを選ぶ部品 | シーンを失敗 |
+| 1 つしか選べない部品に 2 つ以上 | シーンを失敗 |
+| `accept` に合わない種類 | 選んだうえで警告（結果の `notes` にも残す） |
+| 同じファイルがすでに選ばれている | 警告。ページに変化が届かないことがあるので、選び直すなら `reset: true` で開き直す |
+
+ページに `<input type="file">` が無く、押すと窓だけが開く作りと、ドラッグ＆ドロップには対応していない。窓を開くだけの `click` は書かない。
 
 ### 注釈位置（marks）
 
