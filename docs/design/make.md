@@ -93,11 +93,16 @@ interactive の出力（`<output_name>.srt`・`checks/`・`work/render-timeline.
 
 ### 記録（run.json）
 
-`format: explainer-reel-kit/run@1`。区分（`confidentiality`）、映像の作り方（`render_mode`: `mode`・`source`）、`--offline`、ネットワークの確かめの結果（`network_checks`）、声とクレジット、前提の確かめ（`prereq`）、段ごとの結果（`stages.<段>.status` = ok / skipped / failed と中身）、作ったファイル、注意（`warnings`）、失敗したときの再開のコマンド（`resume`）。
+`format: explainer-reel-kit/run@1`。区分（`confidentiality`）、映像の作り方（`render_mode`: `mode`・`source`）、`--offline`、ネットワークの確かめの結果（`network_checks`）、声とクレジット、前提の確かめ（`prereq`）、段ごとの結果（`stages.<段>.status` = ok / skipped / needs_review / failed / interrupted と中身）、作ったファイル、注意（`warnings`）、失敗・中断したときの再開のコマンド（`resume`）。
+
+全体の `status`: `running`（実行中）/ `done` / `needs_export`（.pptx まで作った）/ `failed` / `interrupted`（Ctrl+C で止めた）。`running` のまま `erkit` が動いていなければ、強制終了などで記録を書けずに終わったもの。
 
 ### 再開（--from）
 
 - 段が失敗すると、`run.json` の `resume` と画面に「直したら、そこから」のコマンドが出る（`erkit make <台本> --from <段> --out-dir <出力フォルダ>`）
+- **Ctrl+C で止めたとき**も同じ: `run.json` の `status` とその段が `interrupted` になり、`resume` と画面に「続きから作る」のコマンドが出る（終了コード 130。どの段でも同じ）。ブラウザや ffmpeg にも Ctrl+C が届いて先に終わり、片付けで別の例外が起きても、失敗ではなく中断として記録する
+  - `voice`: 止める前に合成の終わったナレーション（`durations.json` に記録のあるもの）は、続きでそのまま使う。WAV とその記録は、途中で止めても必ずそろえて書く
+  - `capture`: 続きでは、はじめから撮り直す
 - `--out-dir` を省略すると、出力先のルートで、この台本（reel id）の最後の実行を探す
 - `--from <段>` は、それより前の段が前回 ok か省略で終わっているときだけ使える。`--from verify` は interactive だけ
 - `--render-mode` で作り方を選んだ実行は、再開のコマンドにも `--render-mode` が付く
@@ -106,7 +111,7 @@ interactive の出力（`<output_name>.srt`・`checks/`・`work/render-timeline.
 - `--out-dir`・`--from` の出力フォルダは、相対パスでも絶対パスにしてから使う（0.5.1 から。前は interactive の中間データの静止画のパスが相対のままになり、静止画を見つけられなかった）
 - Windows 以外で .pptx まで作ったものは、Windows で `--from export` から MP4 にできる
 
-終了コード: 0 できた（slides で Windows 以外のとき .pptx まで作っても 0。interactive の検証が要確認でも 0） / 1 前提が足りない・社外秘の確かめで止めた・段が失敗した / 2 引数・台本・scenes.yaml の誤り。
+終了コード: 0 できた（slides で Windows 以外のとき .pptx まで作っても 0。interactive の検証が要確認でも 0） / 1 前提が足りない・社外秘の確かめで止めた・段が失敗した / 2 引数・台本・scenes.yaml の誤り / 130 人が Ctrl+C で止めた。
 
 ## 書き出し（Export-PptxToVideo.ps1）
 

@@ -146,8 +146,7 @@ def run_diagram(
             for sc in scenes:
                 results.append(_draw_one(browser, sc, base, out_root, log))
         finally:
-            version = browser.version
-            browser.close()
+            version = br.close(browser)
 
     summary = {
         "tool": "erkit diagram",

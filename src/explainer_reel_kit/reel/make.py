@@ -47,6 +47,7 @@ from ..deck import marks as deck_marks
 from ..deck.builder import BuildError, build_deck
 from ..export import Exporter, ExportError, is_windows, manual_command, powershell_exporter
 from ..interactive.pipeline import InteractiveError, resolve_render_mode
+from ..interrupt import from_interrupt, hold_interrupt
 from ..narration.adapter import AdapterError, slide_ids, storyboard_to_narration_input
 from ..narration.dictionaries import load_dictionaries
 from ..narration.errors import NarrationError
@@ -86,6 +87,10 @@ class MakeStop(MakeError):
     """前提が足りない・社外秘の確かめで止めた・段が失敗した（終了コード 1）。"""
 
     exit_code = 1
+
+
+class MakeInterrupted(KeyboardInterrupt):
+    """人が Ctrl+C で止めた（終了コード 130）。run.json に記録し、続きから作るコマンドを表示した後に起こす。"""
 
 
 class StageFailed(Exception):
@@ -640,16 +645,16 @@ class Maker:
         except BaseException:
             self.release_captures_lock()
             raise
-        if getattr(self, "_lock_warnings", None):
-            self.run["warnings"] += self._lock_warnings   # 持ち主のいないロックを引き継いだ
-            self.write_run()
-        if scenes_check is not None:
-            self.run["scenes_check"] = scenes_check
-            self.write_run()
-        assert self.out_dir is not None
-        self.log(f"[make] 出力: {self.out_dir}")
         steps: list[str] = []
         try:
+            if getattr(self, "_lock_warnings", None):
+                self.run["warnings"] += self._lock_warnings   # 持ち主のいないロックを引き継いだ
+                self.write_run()
+            if scenes_check is not None:
+                self.run["scenes_check"] = scenes_check
+                self.write_run()
+            assert self.out_dir is not None
+            self.log(f"[make] 出力: {self.out_dir}")
             for name in stages:
                 need, why = self.stage_needed(name)
                 if not need:
@@ -688,7 +693,14 @@ class Maker:
                 for s in steps:
                     self.log("  " + s)
             return MakeResult(self.run["status"], self.out_dir, self.run, steps)
-        except StageFailed as e:
+        except (KeyboardInterrupt, Exception) as e:
+            if from_interrupt(e):   # 止めた後の片付けで起きた別の例外も、失敗ではなく中断として扱う
+                self._interrupted(e)
+                raise MakeInterrupted(self.run["error"]) from None
+            if not isinstance(e, StageFailed):   # 想定外の失敗も記録してから上へ
+                self.run.update(status="failed", error=f"{type(e).__name__}: {e}",
+                                traceback=traceback.format_exc(limit=5))
+                raise
             self.run["stages"][e.stage].update(status="failed", error=str(e), finished_at=self.iso())
             self.run.update(status="failed", error=f"{e.stage}: {e}", resume=self.command(e.stage))
             self.log(f"[make] 失敗した段: {e.stage}（{self.title(e.stage)}）")
@@ -697,13 +709,27 @@ class Maker:
             if e.exit_code == 2:
                 raise MakeError(f"{e.stage}: {e}") from e
             raise MakeStop(f"{e.stage}: {e}") from e
-        except Exception as e:  # 想定外の失敗も記録してから上へ
-            self.run.update(status="failed", error=f"{type(e).__name__}: {e}", traceback=traceback.format_exc(limit=5))
-            raise
         finally:
-            self.release_captures_lock()   # 失敗・中断でも外す
-            self.run["finished_at"] = self.iso()
+            with hold_interrupt(drop=True):   # ここで Ctrl+C をもう一度押されても、記録は書く
+                self.release_captures_lock()   # 失敗・中断でも外す
+                self.run["finished_at"] = self.iso()
+                self.write_run()
+
+    def _interrupted(self, e: BaseException) -> None:
+        """Ctrl+C で止めた段を記録し、続きから作るコマンドを表示する。"""
+        with hold_interrupt(drop=True):
+            stages, done = self.stages_to_run(), ("ok", "skipped", "needs_review")
+            name = next((n for n in stages if self.run["stages"].get(n, {}).get("status") not in done), stages[-1])
+            if self.run["stages"].get(name, {}).get("status") == "running":
+                self.run["stages"][name].update(status="interrupted", finished_at=self.iso())
+            self.run.update(status="interrupted", error=f"{name}: Ctrl+C で止めました", resume=self.command(name))
             self.write_run()
+            self.log(f"[make] Ctrl+C で止めました: {name}（{self.title(name)}）")
+            if name == "capture" and str(e):
+                self.log(f"  {e}")
+            self.log(f"  続きから作る: {self.run['resume']}")
+            self.log({"capture": "  撮影は、はじめから撮り直します",
+                      "voice": "  合成の終わったナレーションは、そのまま使います"}.get(name, "  この段は、はじめからやり直します"))
 
     # ------------------------------------------------------------ 撮影素材のロック
 

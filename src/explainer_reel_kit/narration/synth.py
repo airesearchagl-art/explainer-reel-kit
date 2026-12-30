@@ -24,6 +24,7 @@ from importlib import resources
 
 from jsonschema import Draft202012Validator
 
+from ..interrupt import hold_interrupt
 from .errors import EngineError, InputError, OutputError, OverwriteRefusedError
 from .tts import DEFAULT_ENGINE, TTSEngine
 from .textproc import DEFAULT_MAX_CHARS, PronunciationDictionary, split_chunk_sentences, split_paragraph_chunks
@@ -490,11 +491,12 @@ def run_synth(
             continue
         if plan.action == "copy":
             assert plan.copy_from is not None and plan.existing is not None and plan.source_record is not None
-            _atomic_write(plan.wav_path, plan.copy_from.read_bytes())
             rec = plan.source_record
-            records[plan.item.id] = make_record(plan, plan.existing, rec["paragraph_starts_sec"],
-                                                known_frames(plan, rec), [], plan.copy_from.parent)
-            write_document(complete=False)
+            with hold_interrupt():   # the WAV and its record go together
+                _atomic_write(plan.wav_path, plan.copy_from.read_bytes())
+                records[plan.item.id] = make_record(plan, plan.existing, rec["paragraph_starts_sec"],
+                                                    known_frames(plan, rec), [], plan.copy_from.parent)
+                write_document(complete=False)
             log(f"reuse     {plan.item.id}: 前の WAV を写して再利用 ({summary(records[plan.item.id])})")
             continue
         _generate(plan, engine, narration, records, make_record, write_document, summary, log)
@@ -538,10 +540,11 @@ def _generate(plan: _Plan, engine: TTSEngine, narration: NarrationInput, records
     synthesized_paragraphs = sorted({chunk_texts[k][0] + 1 for k in synthesized_idx})
     reused = len(parts) - len(synthesized_idx)
     sources = {a.wav.parent for a in plan.reuse if a is not None} if reused else set()
-    _atomic_write(plan.wav_path, audio)
-    records[plan.item.id] = make_record(plan, info, paragraph_starts, frames, synthesized_paragraphs,
-                                        next(iter(sources)) if len(sources) == 1 else None)
-    write_document(False)
+    with hold_interrupt():   # Ctrl+C between the WAV and its record would make the next run refuse to overwrite it
+        _atomic_write(plan.wav_path, audio)
+        records[plan.item.id] = make_record(plan, info, paragraph_starts, frames, synthesized_paragraphs,
+                                            next(iter(sources)) if len(sources) == 1 else None)
+        write_document(False)
     detail = (f"合成 {len(synthesized_idx)}・使い回し {reused}、合成した段落 "
               f"{', '.join(map(str, synthesized_paragraphs)) or 'なし'}") if reused else f"{len(parts)} 分割"
     log(f"generated {plan.item.id}: {detail}, {summary(records[plan.item.id])}")

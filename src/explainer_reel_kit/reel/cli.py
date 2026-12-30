@@ -2,7 +2,8 @@
 
 終了コード: 0 できた（slides では Windows 以外なら .pptx まで作り、書き出しの手順を表示して 0。
 interactive は PowerPoint を使わずにどの OS でも MP4 まで。検証が要確認でも 0 で、run.json と表示に残す） /
-1 前提が足りない・社外秘の確かめで止めた・段が失敗した / 2 引数・台本・scenes.yaml の誤り
+1 前提が足りない・社外秘の確かめで止めた・段が失敗した / 2 引数・台本・scenes.yaml の誤り /
+130 人が Ctrl+C で止めた（run.json に interrupted と、続きから作るコマンドを残す）
 """
 from __future__ import annotations
 
@@ -12,7 +13,8 @@ from pathlib import Path
 
 from .. import config as kit_config
 from ..interactive import RENDER_MODES
-from .make import ALL_STAGES, STAGE_TITLES, STAGES, Hooks, MakeError, MakeOptions, make
+from ..interrupt import EXIT_INTERRUPTED, MESSAGE
+from .make import ALL_STAGES, STAGE_TITLES, STAGES, Hooks, MakeError, MakeInterrupted, MakeOptions, make
 
 HELP = "台本から MP4 までを通しで作る（撮影 → 説明図 → ナレーション → スライド → 書き出し → 音声の合成）"
 
@@ -159,6 +161,11 @@ def run(args, *, hooks: Hooks | None = None, platform: str | None = None) -> int
     except MakeError as e:
         print(f"エラー: {e}", file=sys.stderr)
         return e.exit_code
+    except MakeInterrupted:   # 止めた段と、続きから作るコマンドは表示してある
+        return EXIT_INTERRUPTED
+    except KeyboardInterrupt:   # 前提の確かめの途中など（出力フォルダを作る前）
+        print(MESSAGE, file=sys.stderr)
+        return EXIT_INTERRUPTED
     return 0
 
 
