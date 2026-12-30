@@ -110,12 +110,75 @@ def test_same_time_same_picture(assets):
     a = p.render(pr); p.render(p.progress(p.moves[0]["t"] + 2)); assert a.tobytes() == p.render(pr).tobytes() == q.render(pr).tobytes()
 
 
+@needs_gl
 def test_changing_the_model_redraws(tmp_path):
     d = tmp_path / "p"; (d / "data").mkdir(parents=True); (d / "scenes/assets").mkdir(parents=True)
     shutil.copy(DATA / "render-timeline.json", d / "data"); shutil.copy(write_glb.house_glb(), d / "scenes/assets"); shutil.copy(DATA / "scenes.yaml", d / "scenes")
     pr = render.Project.from_dir(d)
     a = render.input_stamp(render.Renderer(pr)); b = (d / "scenes/assets/house.glb").read_bytes(); assert a == render.input_stamp(render.Renderer(pr))
     (d / "scenes/assets/house.glb").write_bytes(b + b"\0\0\0\0"); assert render.input_stamp(render.Renderer(pr)) != a
+
+
+@needs_gl
+def test_two_sizes_and_two_models_do_not_mix(tmp_path, assets):
+    """大きさの違う 3D・別の 3D を交互に描いても、1 つだけで描いたときと同じ絵になる（描画の場を切り替える）。"""
+    small = dict(materials={"白": [1, 1, 1, 1]}, solids=[dict(path=["1F", "1F_壁"], kind="extrude", axis="z", at=0, len=3000, outer=[[0, 0], [9000, 0], [9000, 6000], [0, 6000]], holes=[], material="白"),
+                                                       dict(path=["2F", "2F_壁"], kind="extrude", axis="z", at=3000, len=3000, outer=[[0, 0], [5000, 0], [5000, 6000], [0, 6000]], holes=[], material="白")])
+    write_glb.write(small, str(assets / "small.glb"))
+    ps = [make({**CUT, "box": [72, 160, 484, 272]}), make({**CUT, "box": [600, 160, 324, 320]}), make({"src": "small.glb", "moves": [{"move": "lift", "sentence": 1}], "box": [1000, 160, 484, 272]})]
+    at = [p.progress(p.moves[0]["t"] + 1.4) for p in ps]
+    alone = [p.render(a).tobytes() for p, a in zip(ps[:1], at)]     # 1 つ目は、ほかの場を作る前の絵
+    first = alone + [p.render(a).tobytes() for p, a in zip(ps[1:], at[1:])]
+    for order in ((0, 1, 2), (2, 0, 1), (1, 2, 0)):
+        for i in order: assert ps[i].render(at[i]).tobytes() == first[i], (order, i)
+
+
+def test_warnings_reach_the_person(assets, monkeypatch):
+    """単位・階・種類の注意は、部品 → 場面 → 描く前の確かめ・書き出しの記録へ届く。"""
+    monkeypatch.setattr("explainer_reel_kit.interactive.parts.model3d.Model3D.preflight", lambda self: None)
+    write_glb.write(dict(materials={"白": [1, 1, 1, 1]}, solids=[dict(path=["部材"], kind="extrude", axis="z", at=0, len=300, outer=[[0, 0], [400, 0], [400, 300], [0, 300]], holes=[], material="白")]), str(assets / "odd.glb"))
+    (assets.parent / "scenes.yaml").write_text("version: 1\nscenes:\n  s03:\n    parts:\n      - {type: model3d, src: odd.glb, box: [72, 160, 1776, 760]}\n", encoding="utf-8")
+    T = Timeline(copy.deepcopy(TL)); sset = scenes.load_scenes(assets.parent, list(T.by_id)); sset.compile(T)
+    text = "\n".join(sset.notes)
+    assert "odd.glb" in text and "mm しかありません" in text and "種類が分からない" in text and "階が分かりません" in text and "s03" in text
+
+
+@needs_gl
+def test_sheet_and_render_show_the_warnings(tmp_path):
+    d = tmp_path / "p"; (d / "data").mkdir(parents=True); (d / "scenes/assets").mkdir(parents=True)
+    write_glb.write(dict(materials={"白": [1, 1, 1, 1]}, solids=[dict(path=["部材"], kind="extrude", axis="z", at=0, len=3000, outer=[[0, 0], [4000, 0], [4000, 3000], [0, 3000]], holes=[], material="白")]), str(d / "scenes/assets/odd.glb"))
+    shutil.copy(DATA / "render-timeline.json", d / "data")
+    (d / "scenes/scenes.yaml").write_text("version: 1\nscenes:\n  s03:\n    parts:\n      - {type: model3d, src: odd.glb, box: [72, 160, 1776, 760]}\n", encoding="utf-8")
+    from explainer_reel_kit.interactive import cli
+    out = []
+    cli._notes(render.Renderer(render.Project.from_dir(d)), out.append)
+    assert any("種類が分からない" in x and x.startswith("[interactive] 注意") for x in out)
+
+
+def test_place_is_checked_before_opening(assets, monkeypatch):
+    monkeypatch.setattr(engine, "asset_path", lambda n: pytest.fail("パスを開きにいった"))
+    for src in ("\\\\pc\\share\\house.glb", "C" + ":\\house.glb", "../house.glb"):
+        with pytest.raises(spec.SpecError, match="assets/"):
+            make({"src": src})
+
+
+@pytest.mark.parametrize("box", [[1000, 160, 1000, 700], [-10, 160, 800, 600], [72, 160, 800, 60]])
+def test_label_must_stay_on_the_screen(assets, box):
+    with pytest.raises(spec.SpecError, match="来歴ラベル"):
+        make({"box": box})
+
+
+def test_no_gl_stops_before_the_voice(assets, monkeypatch):
+    """描けない PC では、試し描き（erkit make では音声の合成の前）で止まる。"""
+    import moderngl
+    from explainer_reel_kit.interactive.model3d import view
+
+    def no(*a, **k): raise RuntimeError("no device")
+    monkeypatch.setattr(moderngl, "create_standalone_context", no); view.check_gl.cache_clear()
+    p = make(CUT); sc = spec.CompiledScene("s03", [p])
+    with pytest.raises(spec.SpecError, match="OpenGL 3.3"):
+        spec.dry_run(p.T, sc)
+    view.check_gl.cache_clear()
 
 
 def test_no_gl_is_told_in_words(assets, monkeypatch):
@@ -128,13 +191,14 @@ def test_no_gl_is_told_in_words(assets, monkeypatch):
         p.render(p.progress(p.moves[0]["t"]))
 
 
-def test_without_the_optional_packages():
-    """moderngl の無い環境でも、ほかの部品は動き、3D の部品だけが入れ方を添えて止まる。"""
+@pytest.mark.parametrize("missing", ["moderngl", "numpy"])
+def test_without_the_optional_packages(missing):
+    """任意の依存の無い環境でも、ほかの部品は動き、3D の部品だけが入れ方を添えて止まる。"""
     code = """
 import json, sys
 class Block:
     def find_spec(self, name, path=None, target=None):
-        if name.split('.')[0] == 'moderngl': raise ModuleNotFoundError(name, name='moderngl')
+        if name.split('.')[0] == sys.argv[2]: raise ModuleNotFoundError(name, name=sys.argv[2])
 sys.meta_path.insert(0, Block())
 from explainer_reel_kit.interactive import parts, spec
 from explainer_reel_kit.interactive.timeline import Timeline
@@ -142,8 +206,8 @@ assert len(parts.PART_TYPES) == 12
 T = Timeline(json.load(open(sys.argv[1], encoding='utf-8')))
 part = {'type': 'model3d', 'src': 'house.glb', 'box': [0, 0, 100, 100], 'moves': [{'move': 'lift', 'sentence': 1}]}
 try: spec.compile_scene(T, 's03', {'parts': [part]})
-except spec.SpecError as e: assert '.[model3d]' in str(e) and 'moderngl' in str(e)
+except spec.SpecError as e: assert '.[model3d]' in str(e) and sys.argv[2] in str(e)
 else: raise SystemExit('止まらなかった')
 """
-    r = subprocess.run([sys.executable, "-c", code, str(DATA / "render-timeline.json")], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    r = subprocess.run([sys.executable, "-c", code, str(DATA / "render-timeline.json"), missing], capture_output=True, text=True, encoding="utf-8", errors="replace")
     assert r.returncode == 0, r.stderr

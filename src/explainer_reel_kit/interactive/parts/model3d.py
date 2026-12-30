@@ -95,6 +95,10 @@ class Model3D(Part):
     def build(self):
         if MISSING:
             raise SpecError(f'{self.ctx.where}: 3D の部品には {MISSING} が要ります。キットのフォルダで python -m pip install -e ".[model3d]"')
+        if not glb.inside_name(self.spec["src"]):          # パスを開く前に、文字だけで見る
+            raise SpecError(f"{self.ctx.where}: モデルは場面のフォルダの assets/ に置き、その中の名前を書いてください: {self.spec['src']}")
+        if self.x < 0 or self.y < 0 or self.x + self.w > engine.W or self.w < 160 or self.h < LABEL_ROW + 90:
+            raise SpecError(f"{self.ctx.where}: 枠は画面の中に、幅 160・高さ {LABEL_ROW + 90} 以上で置いてください（来歴ラベルまで見えるように）: {list(self.ctx.box)}")
         try:
             self.path = engine.asset_path(self.spec["src"])
             if not any(Path(d).resolve() in self.path.resolve().parents for d in engine.ASSET_DIRS):   # 外に置くと、直しても古い区間が使い回される
@@ -102,6 +106,7 @@ class Model3D(Part):
             self.m = load_model(self.path)
         except glb.ModelError as e:
             raise SpecError(f"{self.ctx.where}: {e}") from e
+        self.notes = [f"{self.ctx.where}: {self.path.name}: {w}" for w in self.m.warnings]
         self.bw, self.bh = int(self.w), int(self.h) - LABEL_ROW
         self.asp = self.bw / self.bh
         P = self.m.parts
@@ -124,6 +129,13 @@ class Model3D(Part):
         self._place_labels()
         self.uid = f"{self.path.name}:{self.ctx.sid}:{id(self)}"
         _live[self.uid] = self
+
+    def preflight(self):
+        """描く前（erkit make では音声の合成の前）に、この PC で 3D を描けるかを確かめる。"""
+        try:
+            view.check_gl()
+        except glb.ModelError as e:
+            raise SpecError(f"{self.ctx.where}: {e}") from e
 
     def _move(self, i, mv):
         w = f".moves[{i}]"
@@ -271,7 +283,7 @@ class Model3D(Part):
                 raise SpecError(f"{self.ctx.where}{w}: {'部材' if key == 'part' else '階'}「{val}」がモデルにありません" + (f"（階: {'、'.join(self.m.floors)}）" if key == "floor" else ""))
             idx = hit[len(hit) // 2]
             if key == "floor":
-                lo, hi = self.lo[hit].min(0), self.hi[hit].max(0); pt = np.array([hi[0], lo[1], np.median(self.lo[hit, 2])]);
+                lo, hi = self.lo[hit].min(0), self.hi[hit].max(0); pt = np.array([hi[0], lo[1], np.median(self.lo[hit, 2])])
             else:
                 pt = (self.lo[idx] + self.hi[idx]) / 2
         return dict(spec=it, cue=c, end=end, pt=pt, idx=idx, text=it["text"])

@@ -77,7 +77,7 @@ def check_before_synthesis(doc: dict, ids: list[str], texts: dict[str, str], sce
         engine.set_asset_roots([])
     return {"status": "ok", "spec": str(sset.spec_file), "timing": "provisional",
             "scenes": sorted(sset.specs), "shadowed_by_python": list(sset.shadowed),
-            "parts": sum(len(c.parts) for c in sset.compiled.values())}
+            "parts": sum(len(c.parts) for c in sset.compiled.values()), "warnings": sset.notes}
 
 
 __all__ = ["check_before_synthesis", "provisional_timeline", "sentences_of"]

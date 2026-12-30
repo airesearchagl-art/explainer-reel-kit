@@ -89,11 +89,15 @@ class Part:
         self.cues: list[Cue] = []
         self.ends: list[float] = []
         self.windows: list[tuple[float, float] | None] = []
+        self.notes: list[str] = []            # 止めないが、利用者に知らせる注意（描く前の確かめと書き出しで表示する）
         if self.ITEMS:
             self._items(spec.get(self.ITEMS) or [])
         self.build()
 
     # ---- 名前と確かめ
+    def preflight(self) -> None:
+        """描く前に、この PC で描けるかを確かめる（要る部品だけが書く。描けなければ SpecError）。"""
+
     @property
     def label(self) -> str:
         return f"{self.TYPE}"

@@ -17,7 +17,7 @@ import re
 import struct
 from dataclasses import dataclass, field
 from io import BytesIO
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from urllib.parse import unquote
 
 import numpy as np
@@ -69,14 +69,24 @@ class Model:
     def hi(self): return np.max([p.hi for p in self.parts], 0)
 
 
+def inside_name(s: str) -> bool:
+    """フォルダの中だけを指す名前か。文字だけで見る（パスを開かない。別の PC を指す名前なら、開くだけで通信になる）。"""
+    w = PureWindowsPath(s)
+    return bool(s.strip()) and not (w.drive or w.root or ":" in s or ".." in w.parts)
+
+
 def _read(path: Path):
     b = path.read_bytes()
     if b[:4] == b"glTF":
+        if len(b) < 12 or struct.unpack("<I", b[8:12])[0] > len(b):
+            raise ModelError(f"{path.name}: ファイルが途中で切れています。書き出し直してください")
         if struct.unpack("<I", b[4:8])[0] != 2:
             raise ModelError(f"{path.name}: glTF 2.0 ではありません")
         o, js, binary = 12, None, None
         while o + 8 <= len(b):
             n, k = struct.unpack("<I4s", b[o:o + 8])
+            if o + 8 + n > len(b):
+                raise ModelError(f"{path.name}: ファイルが途中で切れています。書き出し直してください")
             d = b[o + 8:o + 8 + n]
             o += 8 + n + (-n % 4 if k == b"BIN\0" else 0)
             if k == b"JSON":
@@ -94,9 +104,10 @@ def _near(path: Path, uri: str) -> bytes:
     """data: か、モデルと同じフォルダより下のファイルだけを読む（ネットワークは使わない）。"""
     if uri.startswith("data:"):
         return base64.b64decode(uri.split(",", 1)[1])
-    if "://" in uri:
+    name = unquote(uri)
+    if not inside_name(name):
         raise ModelError(f"{path.name}: 外のファイルは読みません: {uri[:60]}")
-    q = (path.parent / unquote(uri)).resolve()
+    q = (path.parent / name).resolve()
     if path.parent.resolve() not in q.parents or not q.is_file():
         raise ModelError(f"{path.name}: 一緒に要るファイルがありません: {uri}")
     return q.read_bytes()
@@ -115,11 +126,23 @@ def _local(n: dict) -> np.ndarray:
     return M
 
 
+_BROKEN = (KeyError, IndexError, TypeError, ValueError, AttributeError, OverflowError, ZeroDivisionError, RecursionError, struct.error, OSError)
+
+
 def load(path, *, scale: float = 1.0) -> Model:
     """GLB を読む。scale は全体の倍率（単位が違うファイルを直すとき。mm のまま書かれた物なら 0.001）。"""
     path = Path(path)
     if not path.is_file():
         raise ModelError(f"モデルがありません: {path}")
+    try:
+        return _load(path, scale)
+    except ModelError:
+        raise
+    except _BROKEN as e:         # 中の番号・大きさ・型が合わない。どのファイルかを添えて、描く前に止める
+        raise ModelError(f"{path.name}: GLB の中身が壊れているか、対応していない形です（{type(e).__name__}: {str(e)[:120]}）。書き出し直してください") from e
+
+
+def _load(path: Path, scale: float) -> Model:
     js, binary = _read(path)
     bad = [e for e in js.get("extensionsRequired", []) if e in ("KHR_draco_mesh_compression", "EXT_meshopt_compression", "KHR_meshopt_compression")]
     if bad:
@@ -130,18 +153,22 @@ def load(path, *, scale: float = 1.0) -> Model:
 
     def view(i):
         v = js["bufferViews"][i]
-        o = v.get("byteOffset", 0)
-        return bufs[v["buffer"]], o, v["byteLength"], v.get("byteStride")
+        b, o, n, st = bufs[v["buffer"]], v.get("byteOffset", 0), v["byteLength"], v.get("byteStride")
+        if b is None or not all(isinstance(x, int) and x >= 0 for x in (i, o, n, st or 0)) or o + n > len(b):
+            raise ModelError(f"{path.name}: 中身が足りません（bufferView {i} がファイルの外を指しています）。書き出し直してください")
+        return b, o, n, st
 
     def acc(i):
         a = js["accessors"][i]
         dt, nc, cnt = CT[a["componentType"]], NC[a["type"]], a["count"]
         if "sparse" in a or "bufferView" not in a:
             raise ModelError(f"{path.name}: この形の数値（sparse）は読めません")
-        b, o, _, st = view(a["bufferView"])
-        o += a.get("byteOffset", 0)
-        size = np.dtype(dt).itemsize * nc
-        if st and st != size:
+        b, o, n, st = view(a["bufferView"])
+        ao, size = a.get("byteOffset", 0), np.dtype(dt).itemsize * nc
+        if not all(isinstance(x, int) and x >= 0 for x in (i, ao, cnt)) or (st and st < size) or (cnt and ao + (cnt - 1) * (st or size) + size > n):
+            raise ModelError(f"{path.name}: 中身が足りません（accessor {i} がファイルの外を指しています）。書き出し直してください")
+        o += ao
+        if st and st != size and cnt:
             raw = np.lib.stride_tricks.as_strided(np.frombuffer(b, np.uint8, offset=o), (cnt, size), (st, 1))
             v = np.frombuffer(raw.tobytes(), dt).reshape(cnt, nc)
         else:
@@ -200,7 +227,12 @@ def load(path, *, scale: float = 1.0) -> Model:
     order: list = []
     counts = dict(lines=0, tris=0, cameras=0)
 
+    seen: set = set()
+
     def walk(i, M, trail, owner):
+        if i in seen:
+            raise ModelError(f"{path.name}: グループのつながりが輪になっています（node {i}）")
+        seen.add(i)
         n = nodes[i]
         M = M @ _local(n)
         nm = clean(names[i])
@@ -218,11 +250,19 @@ def load(path, *, scale: float = 1.0) -> Model:
                     counts["lines"] += 1
                     continue
                 v = acc(p["attributes"]["POSITION"]).astype(float)
+                if v.shape[1] != 3:
+                    raise ModelError(f"{path.name}: 点の並びが 3 つの数ではありません")
                 ix = acc(p["indices"]).ravel().astype(np.int64) if "indices" in p else np.arange(len(v))
                 ix = ix[:len(ix) // 3 * 3]
+                if not len(ix):
+                    continue
+                if ix.min() < 0 or ix.max() >= len(v):
+                    raise ModelError(f"{path.name}: 面が、無い点を指しています。書き出し直してください")
                 w = v @ M[:3, :3].T + M[:3, 3]
                 t = w[ix].reshape(-1, 3, 3)
-                if "NORMAL" in p["attributes"]:
+                if not np.isfinite(t).all():
+                    raise ModelError(f"{path.name}: 点の位置に数でない値が入っています。書き出し直してください")
+                if "NORMAL" in p["attributes"] and abs(np.linalg.det(M[:3, :3])) > 1e-15:
                     N = acc(p["attributes"]["NORMAL"]).astype(float) @ np.linalg.inv(M[:3, :3])
                     nn = N[ix].reshape(-1, 3, 3)
                 else:

@@ -283,6 +283,8 @@ def render(project: Project, out: Path, *, build_dir: Path | None = None, ffmpeg
     todo = [(a, b) for a, b in chunks if not seg_path(build, a, b).is_file()]
     jobs = max(1, jobs or min(4, os.cpu_count() or 1))
     log(f"[interactive] {T.nframes} フレーム（{T.total:.3f}s）、区間 {len(chunks)}（描く {len(todo)}）、並列 {min(jobs, max(1, len(todo)))}")
+    for w in r.scenes.notes:
+        log(f"[interactive] 注意: {w}")
     results: list[dict] = []
     has_movie_ts = supports_movie_timescale(ffmpeg)
     video_ts = TIMESCALE if has_movie_ts else None
@@ -338,7 +340,7 @@ def render(project: Project, out: Path, *, build_dir: Path | None = None, ffmpeg
         "size": [T.width, T.height], "chunk": CHUNK, "segments": len(chunks), "rendered_segments": len(results),
         "drawn_frames": drawn, "jobs": jobs, "elapsed_sec": round(time.time() - t_start, 1),
         "x264": X264, "vf": VF, "movie_timescale": ts, "audio_source": str(audio_source) if audio_source else None,
-        "scenes": r.scenes.record(), "stamp": stamp["sha256"], "srt": str(srt_path) if srt_path else None,
+        "warnings": r.scenes.notes, "scenes": r.scenes.record(), "stamp": stamp["sha256"], "srt": str(srt_path) if srt_path else None,
     }
     log(f"[interactive] wrote {out}（描いたフレーム {drawn}、{record['elapsed_sec']}s）")
     return record

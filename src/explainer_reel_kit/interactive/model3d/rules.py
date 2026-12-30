@@ -55,18 +55,49 @@ def floor_key(f: str) -> float:
 def read_rules(path) -> dict:
     import yaml
 
+    f = Path(path).name
     try:
-        d = yaml.safe_load(Path(path).read_text(encoding="utf-8-sig")) or {}
-    except (OSError, yaml.YAMLError) as e:
-        raise ModelError(f"{Path(path).name} を読めません: {e}") from e
-    bad = set(d) - {"scale", "floors", "stages", "hide", "fixed"}
+        d = yaml.safe_load(Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, yaml.YAMLError) as e:
+        raise ModelError(f"{f} を読めません: {e}") from e
+    return check_rules({} if d is None else d, f)
+
+
+def check_rules(d, f: str = ".3d.yaml") -> dict:
+    """書き間違いを、項目の名前と書き方を添えて止める。空の項目（hide: だけ）は、書いていないのと同じ。"""
+    num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool) and np.isfinite(x)
+    word = lambda x: isinstance(x, str) and bool(x.strip())
+    words = lambda v: isinstance(v, list) and bool(v) and all(map(word, v))
+
+    def need(ok, key, how):
+        if not ok:
+            raise ModelError(f"{f} の {key}: {how}")
+
+    if not isinstance(d, dict):
+        raise ModelError(f"{f}: 「項目: 値」の形で書きます（例 hide: [作業用]）")
+    bad = [str(k) for k in d if k not in ("scale", "floors", "stages", "hide", "fixed")]
     if bad:
-        raise ModelError(f"{Path(path).name}: 知らない項目 {', '.join(sorted(bad))}")
+        raise ModelError(f"{f}: 知らない項目 {', '.join(sorted(bad))}（使えるもの: scale・floors・stages・hide・fixed）")
+    d = {k: v for k, v in d.items() if v is not None}
+    if "scale" in d:
+        need(num(d["scale"]) and d["scale"] > 0, "scale", "0 より大きい数で書きます（例 0.001）")
+    for k in ("hide", "fixed"):
+        if k in d:
+            need(d[k] == [] or words(d[k]), k, "語の並びで書きます（例 [作業用, 仮設]）")
+    if "floors" in d:
+        need(isinstance(d["floors"], dict) and d["floors"], "floors", "階の名前と高さの範囲（mm）で書きます（例 {1F: [0, 4000]}）")
+        for k, v in d["floors"].items():
+            need(isinstance(v, list) and len(v) == 2 and all(map(num, v)) and v[0] < v[1], f"floors の {k}", "[下, 上] の 2 つの数（mm）で書きます（例 [0, 4000]）")
+        d["floors"] = {str(k): v for k, v in d["floors"].items()}
+    if "stages" in d:
+        need(isinstance(d["stages"], list) and d["stages"], "stages", "種類の並びで書きます（例 [{name: 躯体, words: [柱, 梁]}]）")
+        for i, s in enumerate(d["stages"]):
+            need(isinstance(s, dict) and set(s) == {"name", "words"} and word(s["name"]) and words(s["words"]), f"stages[{i}]", "name と words（語の並び）を書きます（例 {name: 躯体, words: [柱, 梁]}）")
     return d
 
 
 def apply(model: Model, rules: dict | None = None) -> Model:
-    rules = rules or {}
+    rules = check_rules(dict(rules or {}))
     if rules.get("stages"):
         table = [(s["name"], [w.lower() for w in s["words"]]) for s in rules["stages"]]
         order = [s["name"] for s in rules["stages"]]

@@ -2,6 +2,7 @@
 """ModernGL で 1 枚ずつ描く。形は 1 度だけ GPU に送り、部材ごとの状態（ずらし・濃さ・伸び）だけを毎回書きかえる。"""
 from __future__ import annotations
 
+import functools
 import math
 import os
 
@@ -87,20 +88,41 @@ class Cam:
         return q[:, :2] / q[:, 3:4]
 
 
+def new_context():
+    """画面を使わない描画の場。使えない PC では、理由を添えて ModelError。"""
+    import moderngl
+    try:
+        g = moderngl.create_standalone_context() if os.name == "nt" else moderngl.create_standalone_context(backend="egl")
+    except Exception:
+        try:
+            g = moderngl.create_standalone_context()
+        except Exception as e:
+            raise ModelError(f"3D を描けません。OpenGL 3.3 が使える画面用の装置とドライバが要ります（{e}）") from e
+    return g
+
+
+@functools.lru_cache(None)
+def check_gl() -> str:
+    """この PC で描けるかを 1 度だけ確かめる（音声の合成の前に止めるため）。描く装置の名前を返す。"""
+    g = new_context(); name = str(g.info.get("GL_RENDERER", "")); g.release()
+    return name
+
+
 class View:
-    """モデル 1 つと、描く大きさ 1 つの組。frame() が RGB の配列を返す。"""
+    """モデル 1 つと、描く大きさ 1 つの組。frame() が RGB の配列を返す。
+
+    組ごとに描画の場を持つ。場は 1 つずつしか使えないので、作る・描くの間だけ自分の場に切り替える（with s.g）。
+    """
 
     def __init__(s, model, w: int, h: int, ss: int = 2):
         import moderngl
         s.mgl = moderngl; s.model = model; s.w, s.h, s.ss = w, h, ss; W, H = w * ss, h * ss; s.W, s.H = W, H
-        try:
-            s.g = moderngl.create_standalone_context() if os.name == "nt" else moderngl.create_standalone_context(backend="egl")
-        except Exception:
-            try:
-                s.g = moderngl.create_standalone_context()
-            except Exception as e:
-                raise ModelError(f"3D を描けません。OpenGL 3.3 が使える画面用の装置とドライバが要ります（{e}）") from e
-        g = s.g
+        s.g = new_context()
+        with s.g:
+            s._setup(model, w, h)
+
+    def _setup(s, model, w, h):
+        moderngl, g, W, H = s.mgl, s.g, s.W, s.H
         s.renderer = g.info.get("GL_RENDERER", "")
         P = model.parts; s.n = len(P) + 1                       # 0 番は地面
         s.lo, s.hi = model.lo, model.hi; size = s.hi - s.lo; s.size = float(np.linalg.norm(size))
@@ -165,7 +187,11 @@ class View:
         r = cutmod.section(L, u, d); s._sec = {key: r}
         return r
 
-    def frame(s, cam: Cam, *, offset=None, alpha=None, grow=None, plane=None, warm=1.0, sun=(-.4, -.65, .85), ink=.75, lw=1.0, ao=.45, shk=.22, expo=1.15, lines=()) -> np.ndarray:
+    def frame(s, cam: Cam, **k) -> np.ndarray:
+        with s.g:
+            return s._frame(cam, **k)
+
+    def _frame(s, cam: Cam, *, offset=None, alpha=None, grow=None, plane=None, warm=1.0, sun=(-.4, -.65, .85), ink=.75, lw=1.0, ao=.45, shk=.22, expo=1.15, lines=()) -> np.ndarray:
         """offset (n,3) m・alpha (n,)・grow (n,)（下端から伸びる割合）: 部材の並びの順。plane (法線, 値): 法線の反対側を消して切り口を塗る。"""
         mg, g = s.mgl, s.g; N = s.n; sun = norm(sun)
         off = np.zeros((N, 3)); al = np.ones(N); gr = np.ones(N)

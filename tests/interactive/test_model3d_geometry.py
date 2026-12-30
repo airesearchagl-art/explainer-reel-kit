@@ -178,3 +178,92 @@ def test_refuses(tmp_path):
     with pytest.raises(glb.ModelError, match="外のファイル"): glb.load(pack(j, rest, tmp_path / "u.glb"))
     j["buffers"][0]["uri"] = "../../etc/passwd"
     with pytest.raises(glb.ModelError): glb.load(pack(j, rest, tmp_path / "u.glb"))
+
+
+# ---- 壊れたファイル・書き間違い（場所を添えて止まる）
+def edited(tmp_path, change, name="bad.glb"):
+    j, rest = js(HOUSE); change(j)
+    return pack(j, rest, tmp_path / name)
+
+
+def acc0(j):
+    return j["accessors"][j["meshes"][0]["primitives"][0]["attributes"]["POSITION"]]
+
+
+@pytest.mark.parametrize("change,word", [
+    (lambda j: acc0(j).update(count=10 ** 8), "外を指して"),                         # 範囲の外を読まない
+    (lambda j: acc0(j).update(byteOffset=10 ** 7), "外を指して"),
+    (lambda j: acc0(j).update(byteOffset=-8), "外を指して"),
+    (lambda j: j["bufferViews"][acc0(j)["bufferView"]].update(byteLength=10 ** 9), "外を指して"),
+    (lambda j: j["bufferViews"][acc0(j)["bufferView"]].update(byteStride=400000), "外を指して"),
+    (lambda j: j["bufferViews"][acc0(j)["bufferView"]].update(byteStride=4), "外を指して"),
+    (lambda j: j["nodes"][0].update(children=[0]), "輪"),
+    (lambda j: j["nodes"][0].update(mesh=99999), "壊れて"),
+    (lambda j: j.update(nodes="x"), "壊れて"),
+    (lambda j: j["meshes"][0]["primitives"][0].pop("attributes"), "壊れて"),
+    (lambda j: j.update(scene=7), "壊れて"),
+])
+def test_broken_glb_is_told_with_its_name(tmp_path, change, word):
+    with pytest.raises(glb.ModelError, match=word) as e:
+        glb.load(edited(tmp_path, change))
+    assert "bad.glb" in str(e.value)
+
+
+def test_index_to_a_missing_point(tmp_path):
+    def few(j): acc0(j).update(count=3); j["accessors"][j["meshes"][0]["primitives"][0]["attributes"]["NORMAL"]].update(count=3)
+    with pytest.raises(glb.ModelError, match="無い点"):
+        glb.load(edited(tmp_path, few))
+
+
+def test_cut_off_file(tmp_path):
+    b = HOUSE.read_bytes()
+    for n in (4, 9, 15, 100, len(b) // 2, len(b) - 1):
+        (tmp_path / "cut.glb").write_bytes(b[:n])
+        with pytest.raises(glb.ModelError, match="cut.glb"):
+            glb.load(tmp_path / "cut.glb")
+
+
+def test_random_damage_never_escapes(tmp_path):
+    """JSON の部分をでたらめに壊しても、読めるか ModelError かのどちらかになる。"""
+    b = HOUSE.read_bytes(); n = struct.unpack("<I", b[12:16])[0]; rnd = np.random.RandomState(3); told = 0
+    for _ in range(60):
+        c = bytearray(b)
+        for k in rnd.randint(20, 20 + n, 4): c[k] = rnd.choice(list(b'0123456789-,:"[]{}'))
+        (tmp_path / "r.glb").write_bytes(c)
+        try: glb.load(tmp_path / "r.glb")
+        except glb.ModelError as e: told += 1; assert "r.glb" in str(e)
+    assert told > 10
+
+
+@pytest.mark.parametrize("name", ["\\\\pc\\share\\a.glb", "//pc/share/a.glb", "C" + ":\\a.glb", "c:a.glb", "/a.glb", "../a.glb", "x/../../a.glb", "http://a/b.glb", "", " "])
+def test_names_outside_the_folder(name):
+    assert not glb.inside_name(name)
+
+
+def test_names_inside_the_folder():
+    assert glb.inside_name("house.glb") and glb.inside_name("models/3階建て v2.glb")
+
+
+def test_outside_buffers_are_not_opened(tmp_path, monkeypatch):
+    p = edited(tmp_path, lambda j: j["buffers"][0].update(uri="%5C%5Cpc%5Cshare%5Ca.bin"))
+    monkeypatch.setattr(Path, "resolve", lambda self, *a, **k: pytest.fail("パスを開きにいった"))
+    with pytest.raises(glb.ModelError, match="外のファイル"):
+        glb.load(p)
+
+
+@pytest.mark.parametrize("text,word", [
+    ("hide: 作業用", "hide"), ("fixed: [1, 2]", "fixed"), ("hide: ['']", "hide"), ("scale: 0", "scale"), ("scale: mm", "scale"),
+    ("floors: [1F, 2F]", "floors"), ("floors: {1F: 4000}", "floors の 1F"), ("floors: {1F: [4000, 0]}", "floors の 1F"),
+    ("stages: 躯体", "stages"), ("stages: [躯体]", "stages\\[0\\]"), ("stages: [{name: 躯体, words: 柱}]", "stages\\[0\\]"),
+    ("- a", "項目: 値"), ("階: 1", "知らない項目"), ("hide: [", "読めません"),
+])
+def test_rule_mistakes_are_told(tmp_path, text, word):
+    (tmp_path / "h.3d.yaml").write_text(text, encoding="utf-8")
+    with pytest.raises(glb.ModelError, match=word) as e:
+        rules.read_rules(tmp_path / "h.3d.yaml")
+    assert "h.3d.yaml" in str(e.value)
+
+
+def test_empty_rules(tmp_path):
+    (tmp_path / "h.3d.yaml").write_text("hide:\nscale: 1.0\n", encoding="utf-8")
+    assert rules.read_rules(tmp_path / "h.3d.yaml") == {"scale": 1.0}
