@@ -136,6 +136,28 @@ def test_confidential_refuses_outside_urls(tmp_path):
     assert wc.check_confidential_urls(doc, {"s01": "https://a.example/"}) == []
 
 
+def test_confidential_shared_folder_error_tells_how(tmp_path):
+    """共有フォルダ（file://サーバー名/…）で止まったときは、理由と --serve での撮り方を出す。"""
+    sb = write_storyboard(tmp_path / "c.json", [_web("s01", "http://127.0.0.1:8000/a.html")], confidentiality=None)
+    acts = tmp_path / "t.actions.yaml"
+    acts.write_text(yaml.safe_dump(_actions(s01={"reset": True, "actions": []})), encoding="utf-8")
+    to_share = [("http://127.0.0.1:8000/", "file://server/share/")]
+    for folder in (None, tmp_path):      # --url-map を残したまま --serve を足しても、同じ所で止まる
+        with pytest.raises(wc.CaptureError) as e:
+            wc.run_capture(sb, tmp_path / "out", acts, url_map=to_share, serve=folder, log=_quiet)
+        msg = str(e.value)
+        assert "s01: file://server/share/a.html" in msg and "共有フォルダ" in msg
+        assert "--serve <フォルダ>" in msg and "--url-map の file://サーバー名/… は外す" in msg
+        assert str(tmp_path) not in msg
+    # 案内のとおりにすると、この確かめを通る
+    doc = wc.load_storyboard(sb)
+    assert wc.check_confidential_urls(doc, {"s01": wc.map_url("http://127.0.0.1:8000/a.html", [], "http://127.0.0.1:1/")}) == []
+    # 共有フォルダでなければ、この案内は出さない
+    with pytest.raises(wc.CaptureError) as e:
+        wc.run_capture(sb, tmp_path / "out", acts, url_map=[("http://127.0.0.1:8000/", "https://a.example/")], log=_quiet)
+    assert "共有フォルダ" not in str(e.value) and not (tmp_path / "out").exists()
+
+
 def test_default_dirs(tmp_path, monkeypatch):
     doc = {"reel": {"id": "hello-kit"}}
     monkeypatch.delenv(wc.ENV_CAPTURES_ROOT, raising=False)

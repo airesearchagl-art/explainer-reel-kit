@@ -536,11 +536,16 @@ def run_capture(
 
     # 社外秘の台本は、配信先へ置き換えた後の URL がこの PC の中であることを、ブラウザを開く前に確かめる
     probe = "http://127.0.0.1:1/" if serve is not None else None
-    outside = check_confidential_urls(doc, {st.scene["id"]: map_url(st.scene["capture"]["url"], url_map, probe)
-                                            for st in steps})
+    urls = {st.scene["id"]: map_url(st.scene["capture"]["url"], url_map, probe) for st in steps}
+    outside = check_confidential_urls(doc, urls)
     if outside:
+        hint = ""
+        if any(u.lower().startswith("file:") and not is_local_url(u) for u in urls.values()):
+            hint = ("\n  file://サーバー名/… は、ほかの PC の共有フォルダなので外として扱います。共有フォルダのページは"
+                    "この PC で配信してください（--serve <フォルダ> を付け、capture.url を 127.0.0.1 に。"
+                    "--url-map の file://サーバー名/… は外す）")
         raise CaptureError("社外秘（confidential）の台本は、この PC の中の URL（file://・localhost・127.0.0.1）"
-                           "しか撮りません:\n  " + "\n  ".join(outside))
+                           "しか撮りません:\n  " + "\n  ".join(outside) + hint)
 
     d = actions.get("defaults", {}) or {}
     timeout = d.get("timeout_ms", DEFAULT_TIMEOUT_MS)
