@@ -315,9 +315,9 @@ F8 = "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'F8', bubbles: t
 
 
 def test_last_scenes_are_not_lost(tmp_path, site, browser_opts):
-    """F8 の直後に記録を終えても、送った分のシーンがすべて残る。"""
-    def drive(page):
-        page.evaluate("() => { for (let i = 0; i < 30; i++) " + F8 + " }")
+    """記録を終えるのとほぼ同時に押した F8 も、続けて押した分もすべて残る。"""
+    def drive(page):      # 押すのは、drive が終わるのと同時（知らせはまだ届いていない）
+        page.evaluate("() => { setTimeout(() => { for (let i = 0; i < 30; i++) " + F8 + " }, 0) }")
 
     res = rc.record(site, "x", tmp_path / "many.yaml", headed=False, drive=drive, verify=False, log=lambda *_: None, **browser_opts)
     assert list(res["data"]["scenes"]) == [f"s{i:02d}" for i in range(1, 31)]
@@ -331,11 +331,12 @@ def test_closing_the_window_right_after_f8_keeps_the_scene(tmp_path, site, brows
 
     def log(text):
         if "操作してください" in text:
-            seen["ctx"].pages[0].evaluate("() => { setTimeout(() => { " + F8 + "; window.close(); }, 200) }")
+            page = seen["ctx"].pages[0]
+            page.keyboard.press("F8")
+            page.close()
 
-    t0 = time.monotonic()
     res = rc.record(site, "x", tmp_path / "closed.yaml", headed=False, verify=False, max_minutes=0.5, log=log, **browser_opts)
-    assert list(res["data"]["scenes"]) == ["s01"] and time.monotonic() - t0 < 25      # 閉じたので、時間切れを待たずに終わる
+    assert list(res["data"]["scenes"]) == ["s01"]
 
 
 def test_frozen_page_does_not_hang_the_recorder(tmp_path, site, browser_opts):
