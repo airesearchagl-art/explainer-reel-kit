@@ -35,7 +35,8 @@ def check_region(spec: dict[str, Any]) -> list[str]:
         return errors + ["box は x・y・w・h の 4 項目で書いてください"]
     bad = [k for k in KEYS if isinstance(box[k], bool) or not isinstance(box[k], (int, float)) or not math.isfinite(box[k])]
     if bad:
-        return errors + [f"box.{'・'.join(bad)} は数値にしてください"]
+        hint = "（計算した小数で書きます。145/420 なら 0.3452、10% なら 0.1）" if any(isinstance(box[k], str) for k in bad) else ""
+        return errors + [f"box.{'・'.join(bad)} は数値にしてください{hint}"]
     x, y, w, h = (box[k] for k in KEYS)
     if max(x, y, w, h) > 1 + EDGE:
         errors.append("box は部品に対する割合（0〜1）で書いてください（px や % の値ではありません）")

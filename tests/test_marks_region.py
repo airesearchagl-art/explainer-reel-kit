@@ -50,6 +50,7 @@ def test_valid(spec):
     ({"selector": "#a", "box": {"x": 0, "y": 0, "width": 1, "height": 1}}, "4 項目"),
     ({**_part(0, 0, 1, 1), "pad": 3}, "使えない項目です: pad"),
     (_part("0.1", 0, 0.1, 0.1), "box.x は数値"), (_part(0, True, 0.1, float("nan")), "box.y・h は数値"),
+    (_part("145/420", 0, 0.1, 0.1), "145/420 なら 0.3452"), (_part(0, 0, "10%", 0.1), "10% なら 0.1"),
     (_part(145, 72, 20, 5), "割合（0〜1）"), (_part(34.5, 0, 0.1, 0.1), "割合（0〜1）"),
     (_part(-0.1, 0, 0.1, 0.1), "0 以上"), (_part(0.1, 0.1, 0, 0.1), "0 より大きい"),
     (_part(0.5, 0.1, 0.7, 0.1), "右からはみ出します（x ＋ w ＝ 1.2"), (_part(0.1, 0.5, 0.1, 0.6), "下からはみ出します（y ＋ h ＝ 1.1"),
@@ -100,7 +101,9 @@ body{margin:0;font:16px sans-serif;background:#eef1f4} #bar{height:40px;padding:
 #view{width:900px;height:400px;margin-left:30px;overflow:auto;background:#fff;border:2px solid #789}
 #plan{display:block} #legend{margin:10px 30px;width:200px;height:40px;background:#cde} #tail{height:900px}
 </style></head><body>
-<div id="bar">架空の図面ビューア <button id="big" onclick="draw(5)">拡大</button> <button id="fit" onclick="draw(2)">全体</button></div>
+<div id="bar">架空の図面ビューア <button id="big" onclick="draw(5)">拡大</button> <button id="fit" onclick="draw(2)">全体</button>
+<button id="framed" onclick="draw(2); plan.style.cssText = 'border:12px solid #456;padding:9px 17px 5px 21px'">縁つき</button>
+<button id="shrunk" onclick="draw(5); plan.style.cssText = 'width:700px'">縮めて表示</button></div>
 <div id="view"><canvas id="plan"></canvas></div><div id="legend">凡例</div><div id="tail"></div>
 <script>
 // A3 横（420×297mm）の架空の平面図。k は 1mm の画面での大きさ（px）
@@ -178,6 +181,27 @@ def test_region_lands_on_the_drawing(shoot, tmp_path):
     assert docs["s01"]["height"]["how"].startswith("selector: #plan の中 (x 0.3452")
     assert docs["s01"]["legend"]["how"] == "selector: #legend"
     assert overlay.build_overlay(out / wc.RESULT_NAME, tmp_path / "check.png") == list(by)
+
+
+def test_bordered_and_shrunk_canvas(shoot):
+    """枠線と余白のある部品は、それを含む外側に対する割合で書く。CSS で縮めた canvas は、描いた大きさではなく見た目の大きさに対する割合。"""
+    left, top, w, h = 12 + 21, 12 + 9, 840 + 24 + 38, 594 + 24 + 14       # 縁つきの部品の、図面までの距離と外側の大きさ（px）
+    framed = _part((left + 290) / w, (top + 144) / h, 40 / w, 10 / h)
+    by, docs, out = shoot(
+        s01={"reset": True, "actions": [{"op": "click", "selector": "#framed"}], "marks": {"height": framed, "plan": _part(0, 0, 0.9, 0.5)}},
+        s02={"reset": True, "actions": [{"op": "click", "selector": "#shrunk"}], "marks": {"height": HEIGHT}},
+    )
+    assert {k: r["status"] for k, r in by.items()} == dict.fromkeys(by, "ok"), by
+    for sid in by:
+        assert _fits(out / f"captures/t/{sid}.png", docs[sid]["height"]["px"]), (sid, docs[sid])
+    assert docs["s02"]["height"]["px"]["w"] == pytest.approx(20 * 700 / 420 * 1.5, abs=2)
+
+
+def test_offset_keeps_the_part_below_a_fixed_header(shoot):
+    """説明（capture-web.md）のとおり、負の offset で、上端に合わせた部品をヘッダーの高さの分だけ下げられる。"""
+    by, docs, _ = shoot(s01={"reset": True, "actions": [{**TO_TOP, "selector": "#legend", "offset": -64}], "marks": {"legend": "#legend"}})
+    assert by["s01"]["status"] == "ok", by
+    assert docs["s01"]["legend"]["px"]["y"] == pytest.approx(64 * 1.5, abs=2)
 
 
 def test_whole_box_and_lists_match_plain_selectors(shoot):
