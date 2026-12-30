@@ -28,6 +28,7 @@ from ... import browser as br
 from ... import marks as mk
 from ... import storyboard as sb
 from .files import check_files, set_files
+from .region import check_region, describe, measure_region
 from .serve import is_local_url, rebase_local, serve_dir
 
 RESULT_NAME = "capture-web-result.json"
@@ -203,9 +204,10 @@ def _check_shot(shot: Any, where: str, errors: list[str]) -> None:
         errors.append(f"{where}: shot.padding は 0 以上の整数にしてください")
 
 
-def mark_selectors(spec: Any) -> list[str]:
-    """mark の定義（セレクタ 1 つ、または 1 つの枠にまとめるセレクタの並び）をセレクタの並びにする。"""
-    return [spec] if isinstance(spec, str) else list(spec)
+def mark_targets(spec: Any) -> list[tuple[str, dict[str, float] | None]]:
+    """mark の定義（1 つ、または 1 つの枠にまとめる並び）を（セレクタ, 部品の中の割合か None）の並びにする。"""
+    return [(t, None) if isinstance(t, str) else (t["selector"], t["box"])
+            for t in (spec if isinstance(spec, list) else [spec])]
 
 
 def _check_marks(marks: Any, where: str, errors: list[str]) -> None:
@@ -218,12 +220,15 @@ def _check_marks(marks: Any, where: str, errors: list[str]) -> None:
         w = f"{where}.marks.{name}"
         if not isinstance(name, str) or not mk.MARK_NAME.match(name):
             errors.append(f"{w}: mark 名は英小文字・数字・_ で書いてください")
-        if isinstance(spec, str):
-            ok = bool(spec.strip())
-        else:
-            ok = isinstance(spec, list) and bool(spec) and all(isinstance(x, str) and x.strip() for x in spec)
-        if not ok:
-            errors.append(f"{w}: セレクタ（文字列）か、セレクタの並び（1つの枠にまとめる）で書いてください")
+        items = spec if isinstance(spec, list) else [spec]
+        if not items or not all(isinstance(x, dict) or (isinstance(x, str) and x.strip()) for x in items):
+            errors.append(f"{w}: セレクタ（文字列）か {{selector, box}}（部品の中の一部）、"
+                          "またはセレクタの並び（1つの枠にまとめる）で書いてください")
+            continue
+        for i, x in enumerate(items, 1):
+            if isinstance(x, dict):
+                at = f"{w}[{i}]" if isinstance(spec, list) else w
+                errors.extend(f"{at}: {e}" for e in check_region(x))
 
 
 def validate_actions(data: Any, base_dir: Path | None = None) -> list[str]:
@@ -475,9 +480,9 @@ def measure_marks(page, marks: dict[str, Any], timeout: int) -> dict[str, Any]:
     """各 mark の枠（ビューポート座標、CSS px）を測る。見つからない・非表示は error。"""
     out: dict[str, Any] = {}
     for name, spec in marks.items():
-        sels = mark_selectors(spec)
+        targets = mark_targets(spec)
         boxes, err = [], None
-        for sel in sels:
+        for sel, part in targets:
             loc = page.locator(sel)
             if loc.count() == 0:
                 err = f"見つかりません: {sel}"
@@ -490,6 +495,11 @@ def measure_marks(page, marks: dict[str, Any], timeout: int) -> dict[str, Any]:
             if b is None:
                 err = f"非表示です: {sel}"
                 break
+            if part is not None:
+                b, why = measure_region(first, b, part, timeout)
+                if b is None:
+                    err = f"{why}: {describe(sel, part)}"
+                    break
             boxes.append(b)
         if err:
             out[name] = {"error": err}
@@ -498,7 +508,8 @@ def measure_marks(page, marks: dict[str, Any], timeout: int) -> dict[str, Any]:
         y0 = min(b["y"] for b in boxes)
         x1 = max(b["x"] + b["width"] for b in boxes)
         y1 = max(b["y"] + b["height"] for b in boxes)
-        out[name] = {"css": (x0, y0, x1 - x0, y1 - y0), "how": "selector: " + " + ".join(sels)}
+        out[name] = {"css": (x0, y0, x1 - x0, y1 - y0),
+                     "how": "selector: " + " + ".join(s if p is None else describe(s, p) for s, p in targets)}
     return out
 
 
