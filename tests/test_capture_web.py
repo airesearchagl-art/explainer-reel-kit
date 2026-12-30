@@ -115,6 +115,9 @@ def test_url_map_and_local_rebase():
     ("file:///c/x.html", True), ("http://localhost:3000/", True), ("http://127.0.0.1/", True),
     ("http://[::1]:8000/", True), ("https://a.example/", False), ("http://192.168.0.2/", False),
     ("http://localhost.example.com/", False),
+    ("file://localhost/x.html", True), ("file:///x/y%20z.html?a=//b#//c", True),
+    ("file://server/share/x.html", False), ("file:////server/share/x.html", False), ("file:\\\\server\\share\\x.html", False),
+    ("file:///%5C%5Cserver/share/x.html", False), ("file:///\\server/share/x.html", False),
 ])
 def test_is_local_url(url, local):
     assert serve.is_local_url(url) is local

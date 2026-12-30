@@ -11,16 +11,19 @@ import http.server
 import threading
 from pathlib import Path
 from typing import Iterator
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 
 
 def is_local_url(url: str) -> bool:
-    """この PC の中だけで開ける URL か（file:// と、localhost・127.0.0.1・::1）。"""
+    """この PC の中だけで開ける URL か（file:///… と、localhost・127.0.0.1・::1）。
+
+    ``file://サーバー名/…`` は、Windows ではほかの PC の共有フォルダを開くので、中とは数えない
+    （``file:////サーバー名/…`` や ``\\`` を使った書き方も、ブラウザが同じ場所として開く）。"""
     parts = urlsplit(url)
     if parts.scheme == "file":
-        return True
+        return (parts.hostname or "localhost") in LOCAL_HOSTS and not unquote(parts.path).replace("\\", "/").startswith("//")
     return parts.scheme in ("http", "https") and (parts.hostname or "") in LOCAL_HOSTS
 
 
