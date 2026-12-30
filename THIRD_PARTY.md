@@ -13,6 +13,8 @@
 | python-pptx | .pptx の生成 | MIT | いまから |
 | lxml | スライドのアニメーションの XML | BSD-3-Clause | いまから |
 | Pillow | 画像の大きさ・確認用の画像・コード描画（interactive）のフレーム | MIT-CMU（HPND） | いまから |
+| ModernGL・glcontext（任意） | 3D の部品（`type: model3d`）の描画 | MIT | 入れたいときだけ `.[model3d]` |
+| NumPy（任意） | 3D の部品の計算 | BSD-3-Clause | 入れたいときだけ `.[model3d]` |
 | Playwright（Python） | Web 画面の撮影・説明図の描画 | Apache-2.0 | いまから（必須） |
 | pytest | テスト（開発用） | MIT | いまから（`.[dev]`） |
 | faster-whisper（任意） | `erkit voice review` の書き起こし（この PC の中で動かす） | MIT | 入れたいときだけ `pip install faster-whisper`（キットの依存には入れていない。モデルはそれぞれのライセンス。初回にモデルのファイルを取得する） |

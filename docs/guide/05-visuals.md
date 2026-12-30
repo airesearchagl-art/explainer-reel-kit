@@ -164,7 +164,7 @@ scenes:
 | `delay: 0.5` | 上の時刻から秒をずらす（負でもよい） |
 | `until: {sentence: 5}` | 部品: ここで消す。項目: ここで示すのをやめる |
 
-### 部品（11 種）
+### 部品（12 種）
 
 | 型 | 描くもの | 動きの既定 |
 |---|---|---|
@@ -179,9 +179,39 @@ scenes:
 | `compare` | 左右の比較 | `slidein`・強調 `roomhighlight` |
 | `callout` | 要点の囲み・帯。同じ場所で文を入れ替える | `stagger`・入れ替え `fadethrough` |
 | `flow` | 札を矢印でつなぐ流れ | `stagger`・強調 `roomhighlight` |
+| `model3d` | SketchUp などの GLB の建物（断面・分解・組み上がり）。先に `pip install -e ".[model3d]"` | — |
 
 - 動きは `motion`（現れ方）・`emphasis`（読んでいる所の示し方）・`switch`（入れ替え方）に名前で書き、`speed: 2` で長さを半分にします。名前と長さの一覧は [interactive.md](../design/interactive.md)
 - 部品の見本の静止画（ダミーの中身）: `python -m explainer_reel_kit.interactive gallery --out "$env:TEMP\erkit-gallery"`
+
+### 3D の建物の場面（部品 `model3d`）
+
+SketchUp などから書き出した GLB の建物を、断面でひらく・階ごとに持ち上げる・組み上がる順に見せる、の 3 つの動きで見せます。描くのはこの PC の中だけで、モデルを外へ送りません。
+
+1. キットのフォルダで `python -m pip install -e ".[model3d]"`（ModernGL と NumPy が入ります。ほかの部品だけを使うなら要りません）
+2. SketchUp の「ファイル > エクスポート > 3D モデル」で GLB を書き出し、場面のフォルダの `assets\` に置きます
+3. scenes.yaml に書きます
+
+```yaml
+- type: model3d
+  src: house.glb
+  box: [72, 160, 1776, 760]
+  moves:
+    - {move: cut, at: 南側を, from: 南, depth: 3700}     # 南の面から 3700 mm で切る
+  labels:
+    - {text: 吹抜け, point: [15500, 3900, 10200], at: 吹抜けが}
+```
+
+モデルで守ること:
+
+- **グループの名前に、階と種類を入れます**（`2F_柱`・`3F_スラブ`・`RF_屋根`）。SketchUp のタグは GLB に入らないので使えません
+- 壁や床は厚みのある閉じた形で作ります。面だけの壁は、切り口を塗らずに線だけで描きます
+- 材質の画像は平均の 1 色になります
+- 名前を直せないモデルは、GLB の隣に `house.3d.yaml` を置いて、階の高さや種類の語を書きます（[interactive.md](../design/interactive.md) の「3D の建物」）
+
+大きさがおかしい、階や種類が分からない、などは、`erkit make` の始めに「注意」として出ます。動画は作られるので、出たらモデルの名前か `house.3d.yaml` を直します。
+
+来歴の表示は `説明用再構成図`（途中のモデルなら `label: 途中成果`）が必ず付きます。
 
 ### 確かめる（全編を描く前に）
 

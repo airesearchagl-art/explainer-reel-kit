@@ -296,8 +296,21 @@ def _audio_graph(segments: Sequence[Segment], total_sec: float, first_input: int
     return parts, warnings
 
 
+def movie_timescale_args(ffmpeg: str) -> list[str]:
+    """MP4 の全体の時刻の細かさを音声に合わせる引数。対応していない ffmpeg（4 以前）では空。
+
+    付けないとミリ秒になり、新しい ffmpeg では絵の内容によって映像の尺が 1 ms 弱短く書かれる。
+    """
+    from ..interactive.render import supports_movie_timescale
+
+    try:
+        return ["-movie_timescale", str(SAMPLE_RATE)] if supports_movie_timescale(ffmpeg) else []
+    except OSError:
+        return []
+
+
 def build_ffmpeg_command(ffmpeg: str, video: Path, segments: Sequence[Segment], total_sec: float, out: Path,
-                         overwrite: bool = False) -> tuple[list[str], list[str]]:
+                         overwrite: bool = False, movie_timescale: Sequence[str] = ()) -> tuple[list[str], list[str]]:
     """合成コマンドを組み立てる（音量そろえなし）。戻り値 (コマンド, 警告)。
 
     音声 = [無音 gap0][wav0][無音 gap1][wav1]…[無音 tail]（concat）。重なる場合は後ろへずらし警告。
@@ -309,7 +322,7 @@ def build_ffmpeg_command(ffmpeg: str, video: Path, segments: Sequence[Segment], 
     cmd += [
         "-filter_complex", ";".join(parts),
         "-map", "0:v:0", "-map", "[aout]",
-        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", *movie_timescale,
         "-movflags", "+faststart",
         str(out),
     ]
@@ -527,7 +540,7 @@ def mux(video: Path, pptx: Path, ids: Sequence[str], durations_path: Path, out: 
     out.parent.mkdir(parents=True, exist_ok=True)
     loud: dict[str, Any] | None = None
     if not loudness:
-        cmd, w = build_ffmpeg_command(ffmpeg, video, segments, total, out, overwrite)
+        cmd, w = build_ffmpeg_command(ffmpeg, video, segments, total, out, overwrite, movie_timescale_args(ffmpeg))
         warnings += w
         res = runner(cmd)
         if res.returncode != 0:
@@ -549,7 +562,7 @@ def mux(video: Path, pptx: Path, ids: Sequence[str], durations_path: Path, out: 
             cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y" if overwrite else "-n",
                    "-i", str(video), "-i", str(normalized),
                    "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
-                   "-movflags", "+faststart", str(out)]
+                   *movie_timescale_args(ffmpeg), "-movflags", "+faststart", str(out)]
             res = runner(cmd)
             if res.returncode != 0:
                 raise MuxError(f"ffmpeg が失敗しました（終了コード {res.returncode}）: {(res.stderr or '').strip()[-800:]}")

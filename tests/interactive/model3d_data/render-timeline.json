@@ -1,0 +1,184 @@
+{
+ "format": "explainer-reel/render-timeline@1",
+ "fps": 30,
+ "width": 1920,
+ "height": 1080,
+ "total_frames": 1283,
+ "scenes": [
+  {
+   "id": "s01",
+   "start_frame": 0,
+   "end_frame": 470,
+   "heading": "組み上がる順に見せる",
+   "label": "説明用再構成図"
+  },
+  {
+   "id": "s02",
+   "start_frame": 470,
+   "end_frame": 914,
+   "heading": "階ごとに持ち上げる",
+   "label": "説明用再構成図"
+  },
+  {
+   "id": "s03",
+   "start_frame": 914,
+   "end_frame": 1283,
+   "heading": "断面でひらく",
+   "label": "説明用再構成図"
+  }
+ ],
+ "sentences": [
+  {
+   "id": "s01-1",
+   "scene": "s01",
+   "spoken": "まず、基礎をつくります。",
+   "paragraph": 1,
+   "timing": "estimated",
+   "start_sec": 0.5,
+   "end_sec": 2.377
+  },
+  {
+   "id": "s01-2",
+   "scene": "s01",
+   "spoken": "柱と梁、床が、一階から順に立ち上がります。",
+   "paragraph": 2,
+   "timing": "estimated",
+   "start_sec": 2.727,
+   "end_sec": 6.709
+  },
+  {
+   "id": "s01-3",
+   "scene": "s01",
+   "spoken": "外装で包み、屋根をかけます。",
+   "paragraph": 3,
+   "timing": "estimated",
+   "start_sec": 7.059,
+   "end_sec": 9.611
+  },
+  {
+   "id": "s01-4",
+   "scene": "s01",
+   "spoken": "設備と内装が入り、色が付いて完成です。",
+   "paragraph": 4,
+   "timing": "estimated",
+   "start_sec": 9.961,
+   "end_sec": 13.727
+  },
+  {
+   "id": "s02-1",
+   "scene": "s02",
+   "spoken": "この建物を、階ごとに持ち上げてみます。",
+   "paragraph": 1,
+   "timing": "estimated",
+   "start_sec": 16.167,
+   "end_sec": 19.393
+  },
+  {
+   "id": "s02-2",
+   "scene": "s02",
+   "spoken": "一階は入口と書架、二階は閲覧、三階は執務の階です。",
+   "paragraph": 2,
+   "timing": "estimated",
+   "start_sec": 19.743,
+   "end_sec": 25.211
+  },
+  {
+   "id": "s02-3",
+   "scene": "s02",
+   "spoken": "屋上には、太陽光パネルがのります。",
+   "paragraph": 3,
+   "timing": "estimated",
+   "start_sec": 25.561,
+   "end_sec": 28.517
+  },
+  {
+   "id": "s03-1",
+   "scene": "s03",
+   "spoken": "次に、南側を切って中を見ます。",
+   "paragraph": 1,
+   "timing": "estimated",
+   "start_sec": 30.967,
+   "end_sec": 33.788
+  },
+  {
+   "id": "s03-2",
+   "scene": "s03",
+   "spoken": "吹抜けが、三つの階をつないでいます。",
+   "paragraph": 2,
+   "timing": "estimated",
+   "start_sec": 34.138,
+   "end_sec": 37.095
+  },
+  {
+   "id": "s03-3",
+   "scene": "s03",
+   "spoken": "斜めの壁も、切り口がそのまま塗られます。",
+   "paragraph": 3,
+   "timing": "estimated",
+   "start_sec": 37.445,
+   "end_sec": 40.806
+  }
+ ],
+ "cues": [
+  {
+   "sentence": "s01-1",
+   "text": "まず、基礎をつくります",
+   "start_frame": 15,
+   "end_frame": 71
+  },
+  {
+   "sentence": "s01-2",
+   "text": "柱と梁、床が、一階から順に立ち上がります",
+   "start_frame": 82,
+   "end_frame": 201
+  },
+  {
+   "sentence": "s01-3",
+   "text": "外装で包み、屋根をかけます",
+   "start_frame": 212,
+   "end_frame": 288
+  },
+  {
+   "sentence": "s01-4",
+   "text": "設備と内装が入り、色が付いて完成です",
+   "start_frame": 299,
+   "end_frame": 412
+  },
+  {
+   "sentence": "s02-1",
+   "text": "この建物を、階ごとに持ち上げてみます",
+   "start_frame": 485,
+   "end_frame": 582
+  },
+  {
+   "sentence": "s02-2",
+   "text": "一階は入口と書架、二階は閲覧、三階は執務の階です",
+   "start_frame": 592,
+   "end_frame": 756
+  },
+  {
+   "sentence": "s02-3",
+   "text": "屋上には、太陽光パネルがのります",
+   "start_frame": 767,
+   "end_frame": 856
+  },
+  {
+   "sentence": "s03-1",
+   "text": "次に、南側を切って中を見ます",
+   "start_frame": 929,
+   "end_frame": 1014
+  },
+  {
+   "sentence": "s03-2",
+   "text": "吹抜けが、三つの階をつないでいます",
+   "start_frame": 1024,
+   "end_frame": 1113
+  },
+  {
+   "sentence": "s03-3",
+   "text": "斜めの壁も、切り口がそのまま塗られます",
+   "start_frame": 1123,
+   "end_frame": 1224
+  }
+ ]
+}

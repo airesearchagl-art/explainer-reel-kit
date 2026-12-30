@@ -118,6 +118,11 @@ def _verify(args, proj, video: Path, audio_ref: Path | None, checks: Path | None
     return 0 if res.get("ok") else 1
 
 
+def _notes(r, log) -> None:
+    for w in r.scenes.notes:
+        log(f"[interactive] 注意: {w}")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     log = lambda s: print(s, file=sys.stderr)  # noqa: E731
@@ -177,6 +182,7 @@ def main(argv: list[str] | None = None) -> int:
                     against = Renderer(Project(timeline=proj.timeline, scenes_dir=args.against_scenes,
                                                pauses=proj.pauses))
                 r = Renderer(proj)
+                _notes(r, log)
                 if not r.scenes.compiled:
                     print("ERROR scenes.yaml で描く場面がありません（--cues は scenes.yaml の場面のきっかけを並べる）",
                           file=sys.stderr)
@@ -188,6 +194,7 @@ def main(argv: list[str] | None = None) -> int:
                 print("ERROR 秒を 1 つ以上書きます（sheet は --cues でも作れる）", file=sys.stderr)
                 return 2
             r = Renderer(proj)
+            _notes(r, log)
             paths = (make_sheets(r, args.name, args.times, out_dir) if args.cmd == "sheet"
                      else make_stills(r, args.times, out_dir))
             print("\n".join(str(p) for p in paths))

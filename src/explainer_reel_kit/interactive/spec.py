@@ -283,6 +283,11 @@ class CompiledScene:
         for p in self.parts:
             p.draw(f, t)
 
+    @property
+    def notes(self) -> list[str]:
+        """止めないが知らせる注意（部品の notes）。"""
+        return [n for p in self.parts for n in p.notes]
+
     def cues(self) -> list[tuple[str, Cue, float]]:
         """確かめ用: [(部品の名前, きっかけ, 動きが終わる秒)]（時刻の順）。"""
         out = []
@@ -321,6 +326,8 @@ def compile_scene(T, sid: str, spec: dict, file_name: str = SPEC_NAME) -> Compil
 
 def dry_run(T, sc: CompiledScene) -> None:
     """きっかけの直後・動きの終わり・場面の終わりで 1 度ずつ組み立て、文字のはみ出しを描く前に見つける。"""
+    for p in sc.parts:
+        p.preflight()
     times = {T.by_id[sc.sid]["end"] - 1.0 / T.fps}
     for _, c, end in sc.cues():
         times |= {c.t + 1.0 / T.fps, end}

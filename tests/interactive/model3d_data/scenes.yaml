@@ -1,0 +1,44 @@
+version: 1
+scenes:
+  s01:
+    parts:
+      - {type: heading, text: 組み上がる順に見せる, box: [72, 72, 1776, 64], size: 48}
+      - type: model3d
+        src: house.glb
+        box: [72, 160, 1776, 760]
+        moves:
+          - move: assemble
+            stages:
+              - {stage: 基礎, at: 基礎を}
+              - {stage: 躯体, at: 柱と}
+              - {stage: 外装, at: 外装で}
+              - {stage: 屋根, at: 屋根を}
+              - {stage: 設備, at: 設備と}
+              - {stage: 内装, at: 内装が}
+              - {stage: 外構, at: 色が}
+            color: {at: 色が}
+            sec: 2.0
+  s02:
+    parts:
+      - {type: heading, text: 階ごとに持ち上げる, box: [72, 72, 1776, 64], size: 48}
+      - type: model3d
+        src: house.glb
+        box: [72, 160, 1776, 760]
+        moves:
+          - {move: lift, at: 階ごとに, sec: 2.4}
+        labels:
+          - {text: 1F 入口・書架, floor: 1F, at: 一階は}
+          - {text: 2F 閲覧, floor: 2F, at: 二階は}
+          - {text: 3F 執務, floor: 3F, at: 三階は}
+          - {text: 太陽光パネル, part: 太陽光, at: 太陽光}
+  s03:
+    parts:
+      - {type: heading, text: 断面でひらく, box: [72, 72, 1776, 64], size: 48}
+      - type: model3d
+        src: house.glb
+        box: [72, 160, 1776, 760]
+        moves:
+          - {move: cut, at: 南側を, from: 南, depth: 3700, sec: 2.8}
+        labels:
+          - {text: 吹抜け, point: [15500, 3900, 10200], at: 吹抜けが}
+          - {text: 斜めの壁, part: コア壁_斜め, at: 斜めの}

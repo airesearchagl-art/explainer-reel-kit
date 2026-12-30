@@ -212,9 +212,9 @@ def test_schema_check_command(tmp_path, capsys):
     assert cli_main(["schema", "--check", "--out", str(other)]) == 0
 
 
-def test_eleven_part_types():
+def test_twelve_part_types():
     assert set(PART_TYPES) == {"header", "heading", "title", "cards", "steps", "table", "number", "image", "compare",
-                               "callout", "flow"}
+                               "callout", "flow", "model3d"}
 
 
 # ---------------------------------------------------------------- 優先順位: Python の場面コード ＞ scenes.yaml ＞ 既定の場面

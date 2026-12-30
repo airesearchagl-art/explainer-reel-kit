@@ -204,6 +204,8 @@ def precheck_scenes(storyboard: Path, doc: Mapping[str, Any], scenes_dir: Path |
     if info["status"] == "ok":
         shadow = f"、Python が先の場面 {', '.join(info['shadowed_by_python'])}" if info["shadowed_by_python"] else ""
         log(f"[scenes] scenes.yaml を合成の前に確かめました（場面 {len(info['scenes'])}、部品 {info['parts']}{shadow}）")
+        for w in info["warnings"]:
+            log(f"[scenes] 注意: {w}")
     return info
 
 
@@ -332,7 +334,7 @@ def render_storyboard(storyboard: Path, doc: Mapping[str, Any], out_dir: Path, s
     rec["srt"] = str(paths.srt)
     return {"timeline": str(paths.render_timeline), "pauses": str(paths.pauses), "srt": str(paths.srt),
             "silent_mp4": str(paths.silent_mp4), "scenes_dir": str(sdir) if sdir else None,
-            "network": "使わない（描画はこの PC の中だけ）", "warnings": warns,
+            "network": "使わない（描画はこの PC の中だけ）", "warnings": warns + rec["warnings"],
             "sentences": len(tl["sentences"]), "measured_sentences": measured, "cues": len(tl["cues"]),
             "resync": {"compared": resync["compared"], "first": resync.get("first", False),
                        "synthesized_paragraphs": resync["synthesized_paragraphs"],
