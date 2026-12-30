@@ -161,7 +161,7 @@ def _fits(png, px):
     return [painted(*p) for p in inside] == [True] * 4 and [painted(*p) for p in outside] == [False] * 4
 
 
-def test_region_lands_on_the_drawing(shoot, tmp_path, capsys):
+def test_region_lands_on_the_drawing(shoot, tmp_path):
     """同じ書き方のまま、倍率・スクロール・撮り方が変わっても、図面の同じ所に重なる。"""
     by, docs, out = shoot(
         s01={"reset": True, "actions": [], "marks": {"height": HEIGHT, "legend": "#legend"}},
@@ -178,14 +178,6 @@ def test_region_lands_on_the_drawing(shoot, tmp_path, capsys):
     assert docs["s01"]["height"]["how"].startswith("selector: #plan の中 (x 0.3452")
     assert docs["s01"]["legend"]["how"] == "selector: #legend"
     assert overlay.build_overlay(out / wc.RESULT_NAME, tmp_path / "check.png") == list(by)
-    import base64, io
-    from PIL import Image
-    buf = io.BytesIO()
-    Image.open(tmp_path / "check.png").convert("RGB").save(buf, "JPEG", quality=70)
-    text = base64.b64encode(buf.getvalue()).decode()
-    with capsys.disabled():
-        for i in range(0, len(text), 3000):
-            print("\nOVERLAY " + text[i:i + 3000])
 
 
 def test_whole_box_and_lists_match_plain_selectors(shoot):
