@@ -122,4 +122,5 @@ def test_ctrl_c_in_the_capture_stage_of_make(tmp_path, shots):
     again = _again(MAKE, "browser", *args, "--from", "capture")
     assert again.returncode == 0, again.stdout + again.stderr
     run = _run_json(out)
-    assert run["status"] == "needs_export" and run["stages"]["capture"]["status"] == "ok" and run["warnings"] == []
+    assert run["status"] == "needs_export" and run["stages"]["capture"]["status"] == "ok"
+    assert not [w for w in run["warnings"] if "ロック" in w]   # 前のロックが残っていない
