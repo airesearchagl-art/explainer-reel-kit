@@ -33,6 +33,7 @@ from .capture import ACTIONS_SCHEMA, DEFAULT_SCALE, DEFAULT_VIEWPORT, URL_SCHEME
 from .serve import rebase_local, serve_dir
 
 BINDING = "__erkitRecord"
+SETTLE_SEC = 3.0      # 記録を締める前に、まだ届いていない知らせを待つ時間の上限（ふつうは 0.1 秒もかからない）
 UNSTABLE_CLASS = re.compile(r"(^|[-_])[a-z0-9]*\d[a-z0-9]*$|^(css|sc|jsx|emotion|svelte)-|__\w+--|^_[A-Za-z0-9]{5,}$", re.I)
 
 # ページに入れる記録用スクリプト。候補セレクタと、その候補が今のページで何個に当たるかを返す。
@@ -168,6 +169,9 @@ RECORDER_JS = r"""
   }, true);
 })();
 """ % {"binding": BINDING}
+
+# 記録の知らせと同じ道で印を送り、受け取られたら true になる
+SETTLE_JS = "() => window.%(binding)s ? window.%(binding)s({type: 'settle'}).then(() => true) : true" % {"binding": BINDING}
 
 
 # ---------------------------------------------------------------- 変換（記録イベント → 操作定義）
@@ -341,7 +345,7 @@ class Recorder:
         self.log = log
 
     def _on(self, source, ev):
-        if not isinstance(ev, dict):
+        if not isinstance(ev, dict) or ev.get("type") == "settle":   # settle は、ここまで届いた印（下の settle）
             return
         self.events.append(ev)
         t = ev.get("type")
@@ -359,6 +363,23 @@ class Recorder:
     def attach(self, context) -> None:
         context.expose_binding(BINDING, self._on)
         context.add_init_script(RECORDER_JS)
+
+    def settle(self, context, timeout: float = SETTLE_SEC) -> bool:
+        """ページが送って、まだ届いていない知らせ（最後の F8 など）を受け取り切る。上限までに確かめられなければ False。
+
+        知らせは送った順に届くので、ページから印を送り、その印が届くまで待てば、前の知らせもすべて届いている。"""
+        t_end = time.monotonic() + timeout
+        for page in list(context.pages):
+            for frame in list(page.frames):
+                left = t_end - time.monotonic()
+                if left <= 0:
+                    return False
+                try:
+                    frame.wait_for_function(SETTLE_JS, timeout=left * 1000)
+                except Exception:      # 待つ間に閉じたページ・枠は、もう送ってこない。止まったままのページは上限で打ち切る
+                    if not page.is_closed() and not frame.is_detached():
+                        return False
+        return True
 
 
 def record(url: str, reel_id: str, out: Path, *, start: int = 1, viewport: dict[str, int] | None = None,
@@ -402,6 +423,8 @@ def record(url: str, reel_id: str, out: Path, *, start: int = 1, viewport: dict[
                         page.wait_for_timeout(250)
                     except Exception:
                         break
+            if not rec.settle(ctx):
+                log("WARN 最後の操作が届いたかを確かめられませんでした。最後のシーンが抜けていないかを見てください")
             data, warnings = events_to_actions(rec.events, reel_id, start=start, viewport=vp)
             problems: list[str] = []
             if verify:
