@@ -267,3 +267,9 @@ def test_rule_mistakes_are_told(tmp_path, text, word):
 def test_empty_rules(tmp_path):
     (tmp_path / "h.3d.yaml").write_text("hide:\nscale: 1.0\n", encoding="utf-8")
     assert rules.read_rules(tmp_path / "h.3d.yaml") == {"scale": 1.0}
+
+
+def test_floor_names_of_ones_own_are_ordered_by_height(tmp_path):
+    m = one(tmp_path, [dict(box(0, 1000, (f"箱{z}",)), at=z) for z in (8000, 0, 4000)])
+    rules.apply(m, {"floors": {"上": [7000, 12000], "中2階": [3500, 7000], "下": [0, 3500]}})
+    assert m.floors == ["下", "中2階", "上"]

@@ -2,12 +2,15 @@
 """キット（コード描画）につないだときの確かめ。"""
 import copy
 import json
+import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from interactive_helpers import timeline_doc, write_doc
+from reel_helpers import needs_ffmpeg
 
 pytest.importorskip("numpy")
 pytest.importorskip("moderngl")
@@ -144,6 +147,21 @@ def test_warnings_reach_the_person(assets, monkeypatch):
 
 
 @needs_gl
+@needs_ffmpeg
+def test_parallel_render_finishes(tmp_path):
+    """区間を 2 つ並列に描き終える。描く前の確かめで描画の場を作ると、Linux では子のプロセスが止まったままになる。"""
+    d = tmp_path / "p"; (d / "scenes/assets").mkdir(parents=True)
+    shutil.copy(write_glb.house_glb(), d / "scenes/assets")
+    write_doc(d / "data/render-timeline.json", timeline_doc(total=660, scenes=[("a", 0, 660)], sentences=[{"id": "a-1", "scene": "a", "spoken": "持ち上げます。", "start_sec": 19, "end_sec": 21}],
+                                                             cues=[{"sentence": "a-1", "text": "持ち上げます", "start_frame": 570, "end_frame": 630}]))
+    (d / "scenes/scenes.yaml").write_text("version: 1\nscenes:\n  a:\n    parts:\n      - {type: model3d, src: house.glb, box: [72, 160, 484, 272], moves: [{move: lift, sentence: 1, sec: 1.6}]}\n", encoding="utf-8")
+    cmd = [sys.executable, "-m", "explainer_reel_kit.interactive", "render", "--project", str(d), "--out", str(tmp_path / "o.mp4"), "--jobs", "2"]
+    r = subprocess.run(cmd, env={**os.environ, "PYTHONPATH": os.pathsep.join(x for x in sys.path if x)}, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240)
+    assert r.returncode == 0, r.stderr
+    assert "並列 2" in r.stderr and (tmp_path / "o.mp4").is_file()
+
+
+@needs_gl
 def test_sheet_and_render_show_the_warnings(tmp_path):
     d = tmp_path / "p"; (d / "data").mkdir(parents=True); (d / "scenes/assets").mkdir(parents=True)
     write_glb.write(dict(materials={"白": [1, 1, 1, 1]}, solids=[dict(path=["部材"], kind="extrude", axis="z", at=0, len=3000, outer=[[0, 0], [4000, 0], [4000, 3000], [0, 3000]], holes=[], material="白")]), str(d / "scenes/assets/odd.glb"))
@@ -170,11 +188,9 @@ def test_label_must_stay_on_the_screen(assets, box):
 
 def test_no_gl_stops_before_the_voice(assets, monkeypatch):
     """描けない PC では、試し描き（erkit make では音声の合成の前）で止まる。"""
-    import moderngl
     from explainer_reel_kit.interactive.model3d import view
-
-    def no(*a, **k): raise RuntimeError("no device")
-    monkeypatch.setattr(moderngl, "create_standalone_context", no); view.check_gl.cache_clear()
+    (assets / "moderngl.py").write_text("def create_standalone_context(*a, **k): raise RuntimeError('no device')\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(assets)); view.check_gl.cache_clear()
     p = make(CUT); sc = spec.CompiledScene("s03", [p])
     with pytest.raises(spec.SpecError, match="OpenGL 3.3"):
         spec.dry_run(p.T, sc)

@@ -150,6 +150,9 @@ def apply(model: Model, rules: dict | None = None) -> Model:
             p.floor = min(rng, key=lambda k: 0 if rng[k][0] <= z < rng[k][1] else min(abs(z - rng[k][0]), abs(z - rng[k][1])))
             p.why = "高さ"
     model.floors = sorted({p.floor for p in keep if p.floor and not p.fixed}, key=floor_key)
+    if any(not floor_key(f) for f in model.floors):      # 1F・B1F・RF の形でない名前（.3d.yaml で付けた「中2階」など）があれば、高さの順
+        at = {f: float(np.median([p.lo[2] for p in keep if p.floor == f and not p.fixed])) for f in model.floors}
+        model.floors.sort(key=lambda f: (at[f], f))
     other = [p.name for p in keep if p.stage == OTHER]
     if other:
         model.warnings.append(f"種類が分からない部材が {len(other)} 個あります: {'、'.join(list(dict.fromkeys(other))[:6])}")

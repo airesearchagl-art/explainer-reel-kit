@@ -5,6 +5,8 @@ from __future__ import annotations
 import functools
 import math
 import os
+import subprocess
+import sys
 
 import numpy as np
 
@@ -103,9 +105,20 @@ def new_context():
 
 @functools.lru_cache(None)
 def check_gl() -> str:
-    """この PC で描けるかを 1 度だけ確かめる（音声の合成の前に止めるため）。描く装置の名前を返す。"""
-    g = new_context(); name = str(g.info.get("GL_RENDERER", "")); g.release()
-    return name
+    """この PC で描けるかを 1 度だけ確かめる（音声の合成の前に止めるため）。描く装置の名前を返す。
+
+    別のプロセスで試す。ここで描画の場を作ると、Linux では、区間を並列に描く子のプロセス（fork）が止まったままになるため。
+    """
+    code = "from explainer_reel_kit.interactive.model3d import view\ntry: print(view.new_context().info.get('GL_RENDERER', ''))\nexcept view.ModelError as e: print(e); raise SystemExit(3)"
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(p for p in sys.path if p), "PYTHONUTF8": "1"}
+    try:
+        r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise ModelError(f"3D を描けるかを確かめられません（{type(e).__name__}）") from e
+    text = (r.stdout.strip() or r.stderr.strip()).splitlines()
+    if r.returncode:
+        raise ModelError(text[-1] if text else f"3D を描けません（終了コード {r.returncode}）")
+    return text[-1] if text else ""
 
 
 class View:
