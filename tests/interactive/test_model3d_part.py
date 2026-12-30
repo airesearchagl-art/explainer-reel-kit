@@ -152,9 +152,9 @@ def test_parallel_render_finishes(tmp_path):
     """区間を 2 つ並列に描き終える。描く前の確かめで描画の場を作ると、Linux では子のプロセスが止まったままになる。"""
     d = tmp_path / "p"; (d / "scenes/assets").mkdir(parents=True)
     shutil.copy(write_glb.house_glb(), d / "scenes/assets")
-    write_doc(d / "data/render-timeline.json", timeline_doc(total=660, scenes=[("a", 0, 660)], sentences=[{"id": "a-1", "scene": "a", "spoken": "持ち上げます。", "start_sec": 19, "end_sec": 21}],
-                                                             cues=[{"sentence": "a-1", "text": "持ち上げます", "start_frame": 570, "end_frame": 630}]))
-    (d / "scenes/scenes.yaml").write_text("version: 1\nscenes:\n  a:\n    parts:\n      - {type: model3d, src: house.glb, box: [72, 160, 484, 272], moves: [{move: lift, sentence: 1, sec: 1.6}]}\n", encoding="utf-8")
+    write_doc(d / "data/render-timeline.json", timeline_doc(total=660, scenes=[("s01", 0, 660)], sentences=[{"id": "s01-1", "scene": "s01", "spoken": "持ち上げます。", "start_sec": 19, "end_sec": 21}],
+                                                             cues=[{"sentence": "s01-1", "text": "持ち上げます", "start_frame": 570, "end_frame": 630}]))
+    (d / "scenes/scenes.yaml").write_text("version: 1\nscenes:\n  s01:\n    parts:\n      - {type: model3d, src: house.glb, box: [72, 160, 484, 272], moves: [{move: lift, sentence: 1, sec: 1.6}]}\n", encoding="utf-8")
     cmd = [sys.executable, "-m", "explainer_reel_kit.interactive", "render", "--project", str(d), "--out", str(tmp_path / "o.mp4"), "--jobs", "2"]
     r = subprocess.run(cmd, env={**os.environ, "PYTHONPATH": os.pathsep.join(x for x in sys.path if x)}, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240)
     assert r.returncode == 0, r.stderr
