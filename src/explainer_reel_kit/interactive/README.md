@@ -80,7 +80,7 @@ scenes:
 
 読み込みの検証（知らない型・項目・動き、語句がナレーションに無い・2 つの文にある、文が無い、知らない列、文字のはみ出し）は描く前に止まる。
 
-### 部品の一覧（11 種）
+### 部品の一覧（12 種）
 
 | 型 | 内容 | 動きの既定 |
 |---|---|---|
@@ -95,6 +95,7 @@ scenes:
 | `compare` | 比較の左右 | `slidein`・強調 `roomhighlight` |
 | `callout` | 要点の囲み・帯 | `stagger`・入れ替え `fadethrough` |
 | `flow` | 流れ（札を矢印でつなぐ） | `stagger`・強調 `roomhighlight` |
+| `model3d` | GLB の建物（断面・分解・組み上がり）。任意の依存 | — |
 
 動きの名前（`motion`・`emphasis`・`switch`）はモーション見本帳の見本の id。長さの既定は説明動画向け（`motion.VIDEO_DEFAULTS`）で、
 見本帳の値（Web の画面向け）は `Motion.book` に残る。イージングは見本帳のまま。`speed` で長さを割る。

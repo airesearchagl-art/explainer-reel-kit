@@ -62,7 +62,8 @@
             "image",
             "compare",
             "callout",
-            "flow"
+            "flow",
+            "model3d"
           ],
           "description": "部品の型"
         }
@@ -231,6 +232,21 @@
           },
           "then": {
             "$ref": "#/$defs/flow"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "model3d"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/model3d"
           }
         }
       ]
@@ -4271,6 +4287,412 @@
       "required": [
         "type",
         "items"
+      ],
+      "additionalProperties": false
+    },
+    "model3d": {
+      "type": "object",
+      "description": "SketchUp などの GLB を、断面でひらく（cut）・階ごとに持ち上げる（lift）・組み上がる順に見せる（assemble）。画像の右下に来歴ラベルを必ず出す",
+      "properties": {
+        "type": {
+          "const": "model3d",
+          "description": "3D の建物"
+        },
+        "at": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ナレーションの語句。この語句が読まれ始める秒がきっかけ（T.at）"
+        },
+        "sentence": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "その場面の何番目の文か（1 から）。at と一緒なら、その文の中の語句"
+        },
+        "delay": {
+          "type": "number",
+          "minimum": -5,
+          "maximum": 30,
+          "description": "きっかけから何秒ずらすか（既定 0）"
+        },
+        "speed": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 4,
+          "description": "動きの速さ（見本帳の「速度」と同じく、長さをこの数で割る。既定 1）"
+        },
+        "until": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "at": {
+              "type": "string",
+              "minLength": 1,
+              "description": "ナレーションの語句。この語句が読まれ始める秒がきっかけ（T.at）"
+            },
+            "sentence": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "その場面の何番目の文か（1 から）。at と一緒なら、その文の中の語句"
+            },
+            "delay": {
+              "type": "number",
+              "minimum": -5,
+              "maximum": 30,
+              "description": "きっかけから何秒ずらすか（既定 0）"
+            }
+          },
+          "description": "この時刻で部品を消す（見本帳 26 fadethrough の out .09s）。同じ場所の中身を入れ替えるとき"
+        },
+        "box": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "置く範囲 [x, y, 幅, 高さ]（px、1920×1080 の画面。字幕帯 y 940 より上）。無ければ上から順に積む"
+        },
+        "src": {
+          "type": "string",
+          "minLength": 1,
+          "description": "GLB（scenes/assets/ の中）"
+        },
+        "label": {
+          "enum": [
+            "説明用再構成図",
+            "途中成果"
+          ],
+          "description": "来歴ラベル（既定 説明用再構成図）"
+        },
+        "view": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "見る向き。az: 方位（度。-90 が南から）、el: 見下ろす角度、fov: 小さいほど平行投影、zoom: 1 より大きいと寄る",
+          "properties": {
+            "az": {
+              "type": "number"
+            },
+            "el": {
+              "type": "number",
+              "minimum": -89,
+              "maximum": 90
+            },
+            "fov": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 80
+            },
+            "zoom": {
+              "type": "number",
+              "minimum": 0.2,
+              "maximum": 10
+            }
+          }
+        },
+        "chips": {
+          "type": "boolean",
+          "description": "組み上がりの段階の札を出す（既定 true）"
+        },
+        "moves": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "move"
+            ],
+            "properties": {
+              "at": {
+                "type": "string",
+                "minLength": 1,
+                "description": "ナレーションの語句。この語句が読まれ始める秒がきっかけ（T.at）"
+              },
+              "sentence": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "その場面の何番目の文か（1 から）。at と一緒なら、その文の中の語句"
+              },
+              "delay": {
+                "type": "number",
+                "minimum": -5,
+                "maximum": 30,
+                "description": "きっかけから何秒ずらすか（既定 0）"
+              },
+              "until": {
+                "type": "object",
+                "properties": {
+                  "at": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "ナレーションの語句。この語句が読まれ始める秒がきっかけ（T.at）"
+                  },
+                  "sentence": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "その場面の何番目の文か（1 から）。at と一緒なら、その文の中の語句"
+                  },
+                  "delay": {
+                    "type": "number",
+                    "minimum": -5,
+                    "maximum": 30,
+                    "description": "きっかけから何秒ずらすか（既定 0）"
+                  }
+                },
+                "additionalProperties": false,
+                "description": "ここで終える（部品なら消す、項目なら示すのをやめる）"
+              },
+              "move": {
+                "enum": [
+                  "cut",
+                  "lift",
+                  "assemble"
+                ]
+              },
+              "sec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 30,
+                "description": "動く長さ（秒。既定 cut 2.6・lift 2.2・assemble は段階ごとに 1.4）"
+              },
+              "view": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "見る向き。az: 方位（度。-90 が南から）、el: 見下ろす角度、fov: 小さいほど平行投影、zoom: 1 より大きいと寄る",
+                "properties": {
+                  "az": {
+                    "type": "number"
+                  },
+                  "el": {
+                    "type": "number",
+                    "minimum": -89,
+                    "maximum": 90
+                  },
+                  "fov": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 80
+                  },
+                  "zoom": {
+                    "type": "number",
+                    "minimum": 0.2,
+                    "maximum": 10
+                  }
+                }
+              },
+              "depth": {
+                "type": "number",
+                "description": "cut: 外面から何 mm 入った所で切るか"
+              },
+              "gap": {
+                "type": "number",
+                "minimum": 0,
+                "description": "lift: 階と階の間（mm）"
+              },
+              "stages": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "stage"
+                  ],
+                  "properties": {
+                    "at": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "ナレーションの語句。この語句が読まれ始める秒がきっかけ（T.at）"
+                    },
+                    "sentence": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "その場面の何番目の文か（1 から）。at と一緒なら、その文の中の語句"
+                    },
+                    "delay": {
+                      "type": "number",
+                      "minimum": -5,
+                      "maximum": 30,
+                      "description": "きっかけから何秒ずらすか（既定 0）"
+                    },
+                    "stage": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "color": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "at": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "ナレーションの語句。この語句が読まれ始める秒がきっかけ（T.at）"
+                  },
+                  "sentence": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "その場面の何番目の文か（1 から）。at と一緒なら、その文の中の語句"
+                  },
+                  "delay": {
+                    "type": "number",
+                    "minimum": -5,
+                    "maximum": 30,
+                    "description": "きっかけから何秒ずらすか（既定 0）"
+                  }
+                },
+                "description": "assemble: 白から色に変わるきっかけ（無ければ組み上がった後）"
+              },
+              "from": {
+                "enum": [
+                  "南",
+                  "北",
+                  "西",
+                  "東",
+                  "上"
+                ],
+                "description": "cut: どちらから切るか（SketchUp の緑の軸の向きを北とする）"
+              }
+            }
+          }
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "text"
+            ],
+            "properties": {
+              "at": {
+                "type": "string",
+                "minLength": 1,
+                "description": "ナレーションの語句。この語句が読まれ始める秒がきっかけ（T.at）"
+              },
+              "sentence": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "その場面の何番目の文か（1 から）。at と一緒なら、その文の中の語句"
+              },
+              "delay": {
+                "type": "number",
+                "minimum": -5,
+                "maximum": 30,
+                "description": "きっかけから何秒ずらすか（既定 0）"
+              },
+              "until": {
+                "type": "object",
+                "properties": {
+                  "at": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "ナレーションの語句。この語句が読まれ始める秒がきっかけ（T.at）"
+                  },
+                  "sentence": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "その場面の何番目の文か（1 から）。at と一緒なら、その文の中の語句"
+                  },
+                  "delay": {
+                    "type": "number",
+                    "minimum": -5,
+                    "maximum": 30,
+                    "description": "きっかけから何秒ずらすか（既定 0）"
+                  }
+                },
+                "additionalProperties": false,
+                "description": "ここで終える（部品なら消す、項目なら示すのをやめる）"
+              },
+              "focus": {
+                "anyOf": [
+                  {
+                    "const": false
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "at": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "ナレーションの語句。この語句が読まれ始める秒がきっかけ（T.at）"
+                      },
+                      "sentence": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "その場面の何番目の文か（1 から）。at と一緒なら、その文の中の語句"
+                      },
+                      "delay": {
+                        "type": "number",
+                        "minimum": -5,
+                        "maximum": 30,
+                        "description": "きっかけから何秒ずらすか（既定 0）"
+                      },
+                      "until": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "ナレーションの語句。この語句が読まれ始める秒がきっかけ（T.at）"
+                          },
+                          "sentence": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "description": "その場面の何番目の文か（1 から）。at と一緒なら、その文の中の語句"
+                          },
+                          "delay": {
+                            "type": "number",
+                            "minimum": -5,
+                            "maximum": 30,
+                            "description": "きっかけから何秒ずらすか（既定 0）"
+                          }
+                        },
+                        "additionalProperties": false,
+                        "description": "ここで終える（部品なら消す、項目なら示すのをやめる）"
+                      }
+                    }
+                  }
+                ],
+                "description": "示す時間（false で示さない。{at, sentence, until} で現れる時刻とは別に決める）"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1
+              },
+              "part": {
+                "type": "string",
+                "description": "部材の名前（一部でよい）"
+              },
+              "floor": {
+                "type": "string",
+                "description": "階（1F・RF など）"
+              },
+              "point": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 3,
+                "maxItems": 3,
+                "description": "モデルの中の位置（mm）"
+              },
+              "place": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "文字を置く画面の位置（px）。無ければ左右に並べる"
+              }
+            }
+          }
+        }
+      },
+      "required": [
+        "type",
+        "src"
       ],
       "additionalProperties": false
     }
