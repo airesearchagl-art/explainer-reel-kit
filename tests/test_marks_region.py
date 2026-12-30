@@ -124,17 +124,18 @@ BIG = {"op": "click", "selector": "#big"}
 
 @pytest.fixture
 def shoot(tmp_path, browser_opts):
-    page = tmp_path / "plan.html"
-    page.write_text(PAGE, encoding="utf-8")
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "plan.html").write_text(PAGE, encoding="utf-8")
 
     def run(**scenes):
         sb = write_storyboard(tmp_path / "t.storyboard.json", [
             {"id": sid, "image": {"source": "web", "ref": f"captures/t/{sid}.png", "label": "実キャプチャ"},
-             "capture": {"url": page.as_uri(), "steps": ["テスト"], "viewport": {"width": 1000, "height": 560}}}
+             "capture": {"url": "http://127.0.0.1:8000/plan.html", "steps": ["テスト"], "viewport": {"width": 1000, "height": 560}}}
             for sid in scenes], confidentiality=None)
         (tmp_path / "t.actions.yaml").write_text(yaml.safe_dump(_doc(**scenes), allow_unicode=True), encoding="utf-8")
         out = tmp_path / "out"
-        res = wc.run_capture(sb, out, log=lambda *_: None, **browser_opts)
+        res = wc.run_capture(sb, out, serve=site, log=lambda *_: None, **browser_opts)
         docs = {}
         for r in res["scenes"]:
             docs[r["id"]] = json.loads((out / f"captures/t/{r['id']}.marks.json").read_text(encoding="utf-8"))["marks"]
