@@ -311,6 +311,22 @@ def test_settle_has_a_limit():
     assert rec.settle(SimpleNamespace(pages=[])) is True
 
 
+def test_settle_asks_the_other_tabs_after_a_broken_one():
+    """1 枚目のタブがすぐエラーを返しても、残りのタブには聞く。上限は全体で 1 つ。"""
+    asked = []
+
+    def tab(name, error=None):
+        def wait(js, timeout):
+            asked.append((name, timeout))
+            if error:
+                raise error
+        return _fake_context(wait=wait).pages[0]
+
+    rec = rc.Recorder(log=lambda *_: None)
+    assert rec.settle(SimpleNamespace(pages=[tab("a", RuntimeError("crashed")), tab("b"), tab("c")]), timeout=2) is False
+    assert [n for n, _ in asked] == ["a", "b", "c"] and 2000 >= asked[0][1] >= asked[1][1] >= asked[2][1] > 0
+
+
 F8 = "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'F8', bubbles: true}))"
 
 
@@ -350,5 +366,6 @@ def test_frozen_page_does_not_hang_the_recorder(tmp_path, site, browser_opts):
 
     t0 = time.monotonic()
     res = rc.record(site, "x", tmp_path / "frozen.yaml", headed=False, drive=drive, verify=False, log=logs.append, **browser_opts)
-    assert list(res["data"]["scenes"]) == ["s01"] and any("確かめられませんでした" in m for m in logs)
+    assert list(res["data"]["scenes"]) == ["s01"] and logs.count(f"WARN {rc.UNSETTLED}") == 1
+    assert res["warnings"] == [rc.UNSETTLED] and f"# 警告: {rc.UNSETTLED}\n" in (tmp_path / "frozen.yaml").read_text(encoding="utf-8")
     assert time.monotonic() - t0 < 30

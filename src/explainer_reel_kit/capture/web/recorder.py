@@ -172,6 +172,7 @@ RECORDER_JS = r"""
 
 # 記録の知らせと同じ道で印を送り、受け取られたら true になる
 SETTLE_JS = "() => window.%(binding)s ? window.%(binding)s({type: 'settle'}).then(() => true) : true" % {"binding": BINDING}
+UNSETTLED = "最後の操作が届いたかを確かめられませんでした。できたファイルのシーンの数が、F8 を押した回数と同じかを確かめてください"
 
 
 # ---------------------------------------------------------------- 変換（記録イベント → 操作定義）
@@ -367,8 +368,10 @@ class Recorder:
     def settle(self, context, timeout: float = SETTLE_SEC) -> bool:
         """ページが送って、まだ届いていない知らせ（最後の F8 など）を受け取り切る。上限までに確かめられなければ False。
 
-        知らせは送った順に届くので、ページから印を送り、その印が届くまで待てば、前の知らせもすべて届いている。"""
+        知らせは送った順に届くので、ページから印を送り、その印が届くまで待てば、前の知らせもすべて届いている。
+        確かめられないタブがあっても、残りのタブには聞く（上限は全体で timeout）。"""
         t_end = time.monotonic() + timeout
+        ok = True
         for page in list(context.pages):
             for frame in list(page.frames):
                 left = t_end - time.monotonic()
@@ -378,8 +381,8 @@ class Recorder:
                     frame.wait_for_function(SETTLE_JS, timeout=left * 1000)
                 except Exception:      # 待つ間に閉じたページ・枠は、もう送ってこない。止まったままのページは上限で打ち切る
                     if not page.is_closed() and not frame.is_detached():
-                        return False
-        return True
+                        ok = False
+        return ok
 
 
 def record(url: str, reel_id: str, out: Path, *, start: int = 1, viewport: dict[str, int] | None = None,
@@ -423,8 +426,9 @@ def record(url: str, reel_id: str, out: Path, *, start: int = 1, viewport: dict[
                         page.wait_for_timeout(250)
                     except Exception:
                         break
-            if not rec.settle(ctx):
-                log("WARN 最後の操作が届いたかを確かめられませんでした。最後のシーンが抜けていないかを見てください")
+            unsettled = [] if rec.settle(ctx) else [UNSETTLED]
+            for w in unsettled:      # シーンが 1 つも無くて止まるときにも出るよう、ここで出す
+                log(f"WARN {w}")
             data, warnings = events_to_actions(rec.events, reel_id, start=start, viewport=vp)
             problems: list[str] = []
             if verify:
@@ -438,14 +442,14 @@ def record(url: str, reel_id: str, out: Path, *, start: int = 1, viewport: dict[
         finally:
             br.close(browser)
     out.parent.mkdir(parents=True, exist_ok=True)
-    text = dump_actions(data, asked_url, warnings + [f"再生の確かめ: {p}" for p in problems])
+    text = dump_actions(data, asked_url, unsettled + warnings + [f"再生の確かめ: {p}" for p in problems])
     with out.open("x", encoding="utf-8", newline="\n") as f:   # 既存のファイルは上書きしない
         f.write(text)
     for w in warnings:
         log(f"WARN {w}")
     log(f"[record] {out}（シーン {len(data['scenes'])} 件、mark "
         f"{sum(len(s.get('marks') or {}) for s in data['scenes'].values())} 件）")
-    return {"path": str(out), "data": data, "warnings": warnings, "problems": problems, "events": rec.events}
+    return {"path": str(out), "data": data, "warnings": unsettled + warnings, "problems": problems, "events": rec.events}
 
 
 def parse_viewport(text: str | None) -> dict[str, int] | None:
