@@ -48,7 +48,7 @@ def resolve_file(base: Path, name: str) -> Path:
             raise SetFilesError("フォルダです（ファイルを書いてください）")
         if not path.is_file():
             raise SetFilesError("ファイルがありません")
-    except (OSError, ValueError) as e:      # 名前に使えない文字・たどれないリンクなど
+    except (OSError, ValueError, RuntimeError) as e:    # 名前に使えない文字・互いを指し合うリンクなど（元の文にはパスが入る）
         raise SetFilesError(f"ファイルを読めません（{type(e).__name__}）") from e
     return path
 
@@ -97,17 +97,23 @@ def _place(url: str) -> str:
     return f"{parts.scheme}://{parts.hostname}" if parts.hostname else f"{parts.scheme}:"
 
 
+def _resolve(op: dict[str, Any], base: Path) -> list[tuple[Path, int]]:
+    """渡すファイルの（実際の場所, 大きさ）。エラーの文にはファイルの名前だけを出す。"""
+    out = []
+    for item in file_list(op["files"]):
+        try:
+            path = resolve_file(base, item)
+            out.append((path, path.stat().st_size))
+        except (SetFilesError, OSError) as e:
+            why = e if isinstance(e, SetFilesError) else f"ファイルを読めません（{type(e).__name__}）"
+            raise SetFilesError(f"「{PurePosixPath(item).name}」: {why}") from e
+    return out
+
+
 def set_files(page, op: dict[str, Any], base: Path, timeout: int, *, confidential: bool,
               log: Callable[[str], None] = print) -> tuple[list[str], list[str]]:
     """ファイルを渡す。戻り値は（渡したファイルの名前, 警告）。渡せなければ SetFilesError。"""
-    paths = []
-    for item in file_list(op["files"]):
-        try:
-            paths.append(resolve_file(base, item))      # 検証の後に差し替わったファイル・リンクも、ここで確かめる
-        except SetFilesError as e:
-            raise SetFilesError(f"「{PurePosixPath(item).name}」: {e}") from e
-    names = [p.name for p in paths]      # ページに見える名前（リンクなら、たどった先の名前）
-    label = "、".join(names)
+    label = "、".join(p.name for p, _ in _resolve(op, base))      # 検証の後に変わっていれば、ページに触る前に止める
 
     # 先に部品を決めてから URL を見る。この後にページが移っても、部品は元のページのものなので、移った先へは渡らない
     handle = page.locator(op["selector"]).first.element_handle(timeout=timeout)
@@ -124,18 +130,22 @@ def set_files(page, op: dict[str, Any], base: Path, timeout: int, *, confidentia
         raise SetFilesError(f"ファイルを選ぶ部品が使えない状態（disabled）です: {op['selector']}")
     if info["directory"]:
         raise SetFilesError(f"フォルダを選ぶ部品には使えません: {op['selector']}")
-    if len(paths) > 1 and not info["multiple"]:
-        raise SetFilesError(f"1 つしか選べない部品に {len(paths)} つのファイルを書いています: {op['selector']}")
+    if len(file_list(op["files"])) > 1 and not info["multiple"]:
+        raise SetFilesError(f"1 つしか選べない部品に {len(file_list(op['files']))} つのファイルを書いています: {op['selector']}")
 
+    # 部品を待つ間にファイルやリンクが差し替わることがあるので、渡す直前にもう一度確かめて、その場所を渡す
+    files = _resolve(op, base)
+    names = [p.name for p, _ in files]      # ページに見える名前（リンクなら、たどった先の名前）
+    label = "、".join(names)
     warnings = [f"{n} は、この部品が受け付ける種類（{info['accept']}）に合いません" for n in names
                 if not accepts(info["accept"], n)]
-    if info["current"] == [[p.name, p.stat().st_size] for p in paths]:
+    if info["current"] == [[p.name, size] for p, size in files]:
         warnings.append(f"同じファイルがすでに選ばれています（{label}）。ページに変化が届かないことがあります"
                         "（開き直すなら reset: true）")
     if outside:
         log(f"[capture] この PC の外のページ（{_place(outside[0])}）でファイルを選びます: {label}")
     try:
-        handle.set_input_files([str(p) for p in paths], timeout=timeout)
+        handle.set_input_files([str(p) for p, _ in files], timeout=timeout)
     except Exception as e:      # 元の文には PC の中のパスが入ることがあるので、種類だけを残す
         raise SetFilesError(f"ファイルを渡せませんでした（{type(e).__name__}）: {label}") from e
     return names, warnings

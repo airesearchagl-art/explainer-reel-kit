@@ -86,6 +86,18 @@ def test_required_keys(base):
     assert "set_files には files が必要" in errs and "set_files には selector が必要" in errs
 
 
+def test_link_loop_is_reported_without_path(base):
+    """互いを指し合うリンク（Python 3.12 までは、パスの入った RuntimeError になる）。"""
+    _link(base / "x.txt", base / "y.txt")
+    _link(base / "y.txt", base / "x.txt")
+    errs = wc.validate_actions(_doc(s01={"actions": [_set("x.txt")]}), base)
+    assert len(errs) == 1 and "「x.txt」" in errs[0] and str(base) not in errs[0], errs
+    page = FakePage("http://localhost/")
+    with pytest.raises(wf.SetFilesError) as e:
+        wf.set_files(page, _set("x.txt"), base, 1000, confidential=False, log=_quiet)
+    assert page.sent == [] and str(base) not in str(e.value)
+
+
 def test_links_are_followed(base):
     _link(base / "out.txt", base.parent / "outside.txt")
     _link(base / "outdir", base.parent)
@@ -139,12 +151,12 @@ def test_cli_check_looks_in_actions_folder(base, tmp_path, monkeypatch, capsys):
 class FakePage:
     """set_files が使う分だけの代わりのページ。"""
 
-    def __init__(self, url, info=None, fail=None):
+    def __init__(self, url, info=None, fail=None, during=None):
         self.url, self.sent = url, []
         self.main = SimpleNamespace(url=url)
         self.info = {"input": True, "disabled": False, "multiple": False, "directory": False, "accept": "", "current": [],
                      **(info or {})}
-        self.fail = fail
+        self.fail, self.during = fail, during      # during: 部品を調べている間に起こすこと
 
     def locator(self, _):
         return SimpleNamespace(first=self)
@@ -156,6 +168,8 @@ class FakePage:
         return self.main
 
     def evaluate(self, _):
+        if self.during:
+            self.during()
         return self.info
 
     def set_input_files(self, paths, timeout):
@@ -179,6 +193,32 @@ def test_file_swapped_after_check_is_refused(base):
     with pytest.raises(wf.SetFilesError, match="フォルダの外"):
         wf.set_files(page, _set("c.bin"), base, 1000, confidential=False, log=_quiet)
     assert page.sent == []
+
+
+def test_file_swapped_while_waiting_is_refused(base):
+    """部品を待つ間に、フォルダの外へのリンクに差し替わっても、渡さない。"""
+    def swap():
+        (base / "c.bin").unlink()
+        _link(base / "c.bin", base.parent / "outside.txt")
+
+    page = FakePage("http://localhost/", during=swap)
+    with pytest.raises(wf.SetFilesError, match="フォルダの外"):
+        wf.set_files(page, _set("c.bin"), base, 1000, confidential=False, log=_quiet)
+    assert page.sent == []
+
+
+def test_file_gone_while_waiting_has_no_path(base):
+    page = FakePage("http://localhost/", during=(base / SUB / "b.txt").unlink)
+    with pytest.raises(wf.SetFilesError, match="ファイルがありません") as e:
+        wf.set_files(page, _set(f"{SUB}/b.txt"), base, 1000, confidential=False, log=_quiet)
+    assert page.sent == [] and "b.txt" in str(e.value) and SUB not in str(e.value)
+
+
+def test_file_gone_between_check_and_stat_has_no_path(base, monkeypatch):
+    monkeypatch.setattr(wf, "resolve_file", lambda b, n: b / SUB / "gone.txt")
+    with pytest.raises(wf.SetFilesError, match="FileNotFoundError") as e:
+        wf.set_files(FakePage("http://localhost/"), _set(f"{SUB}/gone.txt"), base, 1000, confidential=False, log=_quiet)
+    assert SUB not in str(e.value)
 
 
 @pytest.mark.parametrize("url", ["https://a.example/x?token=1", "about:blank", "data:text/html,x", "chrome-error://chromewebdata/"])
@@ -222,13 +262,18 @@ def _web(sid, url):
 def site(tmp_path):
     """ページを配り、/got への要求（ページにファイルが届いた印）を数える。"""
     got = []
-    frame = '<!doctype html><body><iframe width="700" height="500" src="http://127.0.0.1:%d/"></iframe></body>'
+    # /frame: 外のページを埋め込む。/outer: 移った先（外）が、この PC のページを埋め込む
+    go = PAGE[PAGE.index('<button id="go"'):PAGE.index("</button>")] + "</button>"
+    frame = ('<!doctype html><body>' + go + '<iframe width="700" height="500" src="http://%s:%d/"></iframe>'
+             '<script>document.body.dataset.host = location.hostname</script></body>')
+    inner = {"/frame": "127.0.0.1", "/outer": "localhost"}
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             if self.path.startswith("/got"):
                 got.append(self.path)
-            body = (frame % self.server.server_address[1] if self.path == "/frame" else PAGE).encode("utf-8")
+            host = inner.get(self.path)
+            body = (frame % (host, self.server.server_address[1]) if host else PAGE).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -299,13 +344,13 @@ def test_only_replays_file_selection(base, site, browser_opts):
     assert by["s01"]["status"] == "prepared" and by["s01"]["files"] == [NAME] and by["s02"]["status"] == "ok"
 
 
-MOVE = [{"op": "click", "selector": "#go"}, {"op": "wait_for", "selector": 'body[data-host="127.0.0.1"]'}, _set("c.bin", "#many")]
+GO = [{"op": "click", "selector": "#go"}, {"op": "wait_for", "selector": 'body[data-host="127.0.0.1"]'}]
 IN_FRAME = [_set("c.bin", "iframe >> internal:control=enter-frame >> #many")]
 
 
-@pytest.mark.parametrize("path,actions", [("", MOVE), ("frame", IN_FRAME)])
+@pytest.mark.parametrize("path,actions", [("", [*GO, _set("c.bin", "#many")]), ("frame", IN_FRAME), ("outer", [*GO, *IN_FRAME])])
 def test_page_outside_this_pc(base, site, browser_opts, monkeypatch, path, actions):
-    """途中で外のページへ移った・外のページを埋め込んだとき。127.0.0.1 を外の PC の代わりにする。"""
+    """途中で外のページへ移った・外のページを埋め込んだ・外のページの中にこの PC の枠があるとき。127.0.0.1 を外の PC の代わりにする。"""
     monkeypatch.setattr(serve, "LOCAL_HOSTS", ("localhost",))
     scenes = {"s01": {"reset": True, "actions": [*actions, {"op": "wait", "ms": 500}]}}
     by, _ = _capture(base, site, browser_opts, scenes, confidentiality=None, path=path)
