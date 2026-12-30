@@ -11,7 +11,9 @@
 """
 from __future__ import annotations
 
+import contextlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -19,7 +21,7 @@ import wave
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Iterator, Sequence
 
 from lxml import etree
 
@@ -492,6 +494,25 @@ def probe_duration(ffprobe: str, path: Path, stream: str | None = None, runner: 
     return float(m.group(0)) if m else None
 
 
+@contextlib.contextmanager
+def finished_as(out: Path) -> Iterator[Path]:
+    """書き途中は別の名前（<名前>.part.mp4）にし、できてから out の名前にする。
+
+    途中で止めても・失敗しても、作りかけは out の名前で残らず、前に完成した out も変わらない。
+    """
+    part = out.with_name(f"{out.stem}.part{out.suffix}")
+    try:
+        yield part
+        try:
+            os.replace(part, out)
+        except OSError as e:
+            raise MuxError(f"できた動画を {out} に置けません（再生中なら閉じてから、もう一度）: {e}") from e
+    except BaseException:
+        with contextlib.suppress(OSError):
+            part.unlink(missing_ok=True)
+        raise
+
+
 def mux(video: Path, pptx: Path, ids: Sequence[str], durations_path: Path, out: Path, *,
         wav_dir: Path | None = None, ffmpeg: str = "ffmpeg", ffprobe: str = "ffprobe", overwrite: bool = False,
         transition_before_timer: bool = True, runner: Runner = _run, loudness: bool = True,
@@ -540,11 +561,12 @@ def mux(video: Path, pptx: Path, ids: Sequence[str], durations_path: Path, out: 
     out.parent.mkdir(parents=True, exist_ok=True)
     loud: dict[str, Any] | None = None
     if not loudness:
-        cmd, w = build_ffmpeg_command(ffmpeg, video, segments, total, out, overwrite, movie_timescale_args(ffmpeg))
-        warnings += w
-        res = runner(cmd)
-        if res.returncode != 0:
-            raise MuxError(f"ffmpeg が失敗しました（終了コード {res.returncode}）: {(res.stderr or '').strip()[-800:]}")
+        with finished_as(out) as part:
+            cmd, w = build_ffmpeg_command(ffmpeg, video, segments, total, part, True, movie_timescale_args(ffmpeg))
+            warnings += w
+            res = runner(cmd)
+            if res.returncode != 0:
+                raise MuxError(f"ffmpeg が失敗しました（終了コード {res.returncode}）: {(res.stderr or '').strip()[-800:]}")
     else:
         import tempfile
 
@@ -559,13 +581,15 @@ def mux(video: Path, pptx: Path, ids: Sequence[str], durations_path: Path, out: 
                                f"{(res.stderr or '').strip()[-800:]}")
             loud, w = normalize_track(ffmpeg, track, normalized, runner)
             warnings += w
-            cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y" if overwrite else "-n",
-                   "-i", str(video), "-i", str(normalized),
-                   "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
-                   *movie_timescale_args(ffmpeg), "-movflags", "+faststart", str(out)]
-            res = runner(cmd)
-            if res.returncode != 0:
-                raise MuxError(f"ffmpeg が失敗しました（終了コード {res.returncode}）: {(res.stderr or '').strip()[-800:]}")
+            with finished_as(out) as part:
+                cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+                       "-i", str(video), "-i", str(normalized),
+                       "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+                       *movie_timescale_args(ffmpeg), "-movflags", "+faststart", str(part)]
+                res = runner(cmd)
+                if res.returncode != 0:
+                    raise MuxError(f"ffmpeg が失敗しました（終了コード {res.returncode}）: "
+                                   f"{(res.stderr or '').strip()[-800:]}")
         if "skipped" not in loud:
             warnings += check_loudness(loud, measure_loudness(ffmpeg, out, runner))   # 出来上がりの MP4 で測る
         else:

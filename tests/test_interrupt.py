@@ -20,9 +20,17 @@ from explainer_reel_kit import marks as mk
 from explainer_reel_kit.capture.web import capture as wc
 from explainer_reel_kit.config import KitConfig
 from explainer_reel_kit.narration import synth
-from explainer_reel_kit.reel.make import MakeInterrupted, MakeStop, make
+from explainer_reel_kit.reel.make import MakeInterrupted, MakeStop, Maker, make
 
 QUIET = lambda *_: None  # noqa: E731
+
+
+@pytest.fixture(autouse=True)
+def _restore_sigint():
+    """exit_interrupted() は、このあとの Ctrl+C を無視する設定にする。テストの後で戻す。"""
+    old = signal.getsignal(signal.SIGINT)
+    yield
+    signal.signal(signal.SIGINT, old)
 
 
 def _masked() -> Exception:
@@ -111,6 +119,54 @@ def test_second_ctrl_c_does_not_lose_the_record(tmp_path):
         make(_opts(tmp_path), KitConfig(), _hooks(Media(), engine=FakeTTS()), log=log)
     run = _run_json(tmp_path / "out" / "20261106_hello-kit")
     assert run["status"] == "interrupted" and run["finished_at"] and run["resume"]
+
+
+@pytest.mark.parametrize("nth", [1, 2])     # 1: 止めた段を書くとき、2: 終わりの時刻を書くとき
+def test_ctrl_c_while_the_record_is_written(tmp_path, monkeypatch, nth):
+    class Media(FakeMedia):
+        def capture(self, *a, **kw):
+            raise KeyboardInterrupt
+
+    real, writes, lines = Maker.write_run, [], []
+
+    def write_run(self):
+        if self.run["status"] == "interrupted":
+            writes.append(1)
+            if len(writes) == nth:
+                signal.raise_signal(signal.SIGINT)
+        real(self)
+
+    monkeypatch.setattr(Maker, "write_run", write_run)
+    with pytest.raises(BaseException) as e:      # 後回しにしないと、KeyboardInterrupt がそのまま出る
+        make(_opts(tmp_path), KitConfig(), _hooks(Media(), engine=FakeTTS()), log=lines.append)
+    assert e.type is MakeInterrupted
+    run = _run_json(tmp_path / "out" / "20261106_hello-kit")
+    assert len(writes) == 2 and run["status"] == "interrupted" and run["finished_at"]
+    assert any("続きから作る" in s for s in lines)
+
+
+def test_ctrl_c_after_the_command_has_stopped_is_ignored():
+    """2 度押しの 2 度目が、終わりかけに届いても、終了コードは 130 のまま。"""
+    assert it.exit_interrupted() == 130
+    signal.raise_signal(signal.SIGINT)
+
+
+def test_ctrl_c_between_a_copied_wav_and_its_record(tmp_path, monkeypatch):
+    """--reuse-run で前の WAV を写すときも、WAV と記録はそろえて書く。"""
+    data = {"speaker": 808373280, "items": [{"id": "a", "text": "一つ目。"}, {"id": "b", "text": "二つ目。"}]}
+    before, now, real = tmp_path / "before", tmp_path / "now", synth._atomic_write
+    synth.run_synth(synth.parse_input(data), before, FakeTTS(), log=QUIET)
+
+    def write(path, payload):
+        real(path, payload)
+        if path == now / "a.wav":
+            signal.raise_signal(signal.SIGINT)
+
+    monkeypatch.setattr(synth, "_atomic_write", write)
+    with pytest.raises(KeyboardInterrupt):
+        synth.run_synth(synth.parse_input(data), now, FakeTTS(), reuse_from=before, log=QUIET)
+    made = json.loads((now / "durations.json").read_text(encoding="utf-8"))
+    assert (now / "a.wav").is_file() and [i["id"] for i in made["items"]] == ["a"]
 
 
 def test_ctrl_c_between_a_wav_and_its_record(tmp_path, monkeypatch):

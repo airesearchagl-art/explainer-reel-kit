@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .. import config as kit_config
 from ..interactive import RENDER_MODES
-from ..interrupt import EXIT_INTERRUPTED, MESSAGE
+from ..interrupt import EXIT_INTERRUPTED, MESSAGE, exit_interrupted
 from .make import ALL_STAGES, STAGE_TITLES, STAGES, Hooks, MakeError, MakeInterrupted, MakeOptions, make
 
 HELP = "台本から MP4 までを通しで作る（撮影 → 説明図 → ナレーション → スライド → 書き出し → 音声の合成）"
@@ -140,7 +140,7 @@ def options_from_args(args) -> MakeOptions:
     if args.serve is not None and not args.serve.is_dir():
         raise MakeError(f"--serve のフォルダがありません: {args.serve}")
     return MakeOptions(
-        storyboard=args.storyboard, label=args.label, output_root=args.output_root, out_dir=args.out_dir,
+        storyboard=args.storyboard, config=args.config, label=args.label, output_root=args.output_root, out_dir=args.out_dir,
         captures_root=args.captures_root, assets_root=args.assets_root, actions=args.actions, serve=args.serve,
         url_map=url_map, channel=args.channel, executable=args.executable, engine=args.engine,
         engine_url=args.engine_url, speaker=args.speaker, dictionaries=args.dictionary,
@@ -162,8 +162,9 @@ def run(args, *, hooks: Hooks | None = None, platform: str | None = None) -> int
         print(f"エラー: {e}", file=sys.stderr)
         return e.exit_code
     except MakeInterrupted:   # 止めた段と、続きから作るコマンドは表示してある
-        return EXIT_INTERRUPTED
+        return exit_interrupted()
     except KeyboardInterrupt:   # 前提の確かめの途中など（出力フォルダを作る前）
+        exit_interrupted()
         print(MESSAGE, file=sys.stderr)
         return EXIT_INTERRUPTED
     return 0

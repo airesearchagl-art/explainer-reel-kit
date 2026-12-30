@@ -15,7 +15,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE / "deck"), str(HERE / "narration")]
 
-from narration_fakes import FakeTTS  # noqa: E402
+from narration_fakes import FakeTTS, Voice  # noqa: E402
 from test_make import FakeMedia  # noqa: E402
 
 from explainer_reel_kit.reel import cli  # noqa: E402
@@ -36,6 +36,9 @@ def main() -> int:
 
     class Engine(FakeTTS):
         made = 0
+
+        def voices(self):
+            return [*super().voices(), Voice(777, "Other", "uuid-other", "ノーマル")]   # --speaker で選ぶ、別の声
 
         def synthesize(self, *a, **kw):
             if stop_at == "voice" and Engine.made == 2:   # 2 つ合成した後、3 つ目の途中で止める

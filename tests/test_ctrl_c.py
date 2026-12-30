@@ -14,6 +14,9 @@ import yaml
 
 from conftest import EXAMPLE, ROOT, write_storyboard
 from ctrlc_helpers import interrupt
+from interactive_helpers import timeline_doc, write_doc
+from reel_helpers import needs_ffmpeg
+from shell_helpers import run_pasted
 
 from explainer_reel_kit.capture import lock as lk
 from explainer_reel_kit.capture.web import capture as wc
@@ -61,6 +64,41 @@ def test_ctrl_c_in_voice_is_recorded_and_can_be_resumed(tmp_path):
     run = _run_json(out)
     assert run["status"] == "needs_export" and run["stages"]["voice"]["status"] == "ok"
     assert run["error"] is None and run["resume"] is None
+
+
+def test_the_shown_command_continues_with_the_same_options(tmp_path):
+    """表示された「続きから作る」を、そのままシェルに貼る。はじめに選んだ声と撮影素材の場所のまま続く。"""
+    out, caps = tmp_path / "出力 1", tmp_path / "撮影 $1"
+    res = interrupt([MAKE, "voice", EXAMPLE, "--out-dir", out, "--captures-root", caps, "--serve",
+                     ROOT / "examples" / "hello-page", "--speaker", "777"], tmp_path / "log.txt", "READY")
+    _check_stopped(res)
+    shown = next(x.split("続きから作る: ", 1)[1] for x in res.output.splitlines() if "続きから作る: " in x)
+    assert shown == _run_json(out)["resume"]
+
+    again = run_pasted(shown.replace("erkit make ", "erkit ", 1), sys.executable, MAKE, "none")
+    assert again.returncode == 0, again.stdout + again.stderr
+    run = _run_json(out)
+    assert run["status"] == "needs_export" and run["speaker"] == 777
+    made = json.loads((out / "work" / "narration" / "durations.json").read_text(encoding="utf-8"))
+    assert made["complete"] and made["speaker"] == 777
+    assert run["captures_dir"].startswith(str(caps))
+
+
+# ------------------------------------------------------------------ コード描画（並列。描画の子の処理にも Ctrl+C が届く）
+
+@needs_ffmpeg
+@pytest.mark.parametrize("presses", [1, 2])
+def test_ctrl_c_in_parallel_rendering(tmp_path, presses):
+    total, project = 6000, tmp_path / "p"
+    write_doc(project / "data" / "render-timeline.json", timeline_doc(total=total, scenes=[("a", 0, total)], sentences=[], cues=[]))
+    (project / "scenes").mkdir()
+    (project / "scenes" / "a.py").write_text(
+        "def scene(f, t, T):\n    f.rr(100 + 50 * t % 900, 100, 400, 200, fill='#1E6FA8')\n", encoding="utf-8")
+    out = tmp_path / "out" / "x.mp4"
+    res = interrupt([Path(__file__).with_name("ctrlc_render.py"), project, out], tmp_path / "log.txt",
+                    "並列 2", delay=0.5, presses=presses)
+    _check_stopped(res)
+    assert not out.exists() and not list(out.parent.rglob("*.part.mp4"))
 
 
 # ------------------------------------------------------------------ 撮影（本物のブラウザ）

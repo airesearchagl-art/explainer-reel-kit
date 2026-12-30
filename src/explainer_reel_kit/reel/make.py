@@ -33,6 +33,8 @@ from __future__ import annotations
 import hashlib
 import dataclasses
 import json
+import re
+import shlex
 import traceback
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -100,34 +102,62 @@ class StageFailed(Exception):
         self.exit_code = exit_code  # 2: scenes.yaml などの誤り（段の途中で見つけたとき）
 
 
+def _flag(name: str | None, default: Any = None, *, resume: bool = True, **kw: Any) -> Any:
+    """MakeOptions の項目。name は ``erkit make`` の引数の名前で、続きのコマンド（``Maker.command``）はここから作る。
+
+    name=None は、続きのコマンドに書かないもの。resume=False は、``--from`` のときは書かないもの（出力フォルダで決まる）。
+    """
+    if "default_factory" not in kw:
+        kw["default"] = default
+    return field(metadata={"flag": name, "resume": resume}, **kw)
+
+
 @dataclass
 class MakeOptions:
-    storyboard: Path
-    label: str | None = None
-    output_root: Path | None = None
-    out_dir: Path | None = None  # 新しく作る出力フォルダ、または --from で再開するフォルダ
-    captures_root: Path | None = None
-    assets_root: Path | None = None
-    actions: Path | None = None
-    serve: Path | None = None
-    url_map: list[tuple[str, str]] = field(default_factory=list)
-    channel: str | None = None
-    executable: str | None = None
-    engine: str | None = None
-    engine_url: str | None = None
-    speaker: int | None = None
-    dictionaries: list[str] | None = None  # None なら設定の voice.dictionaries
-    allow_placeholders: bool = False
-    no_capture: bool = False  # 撮影せず、撮影素材のフォルダにある画像を使う
-    from_stage: str | None = None
-    dry_run: bool = False
-    offline: bool = False
-    force: bool = False
-    reuse_run: Path | None = None  # 前の出力フォルダ。その work/narration の WAV を使い回し、変わった段落だけ合成する
-    render_mode: str | None = None  # slides / interactive。台本の reel.render_mode より優先（None なら台本・既定）
-    ffmpeg: str = "ffmpeg"
-    ffprobe: str = "ffprobe"
-    platform: str | None = None
+    """``erkit make`` の指定。項目を足すときは ``_flag`` で引数の名前を書く（続きのコマンドから漏れないように）。"""
+
+    storyboard: Path = field(metadata={"flag": None})   # 位置の引数（続きのコマンドのはじめに書く）
+    serve: Path | None = _flag("--serve")
+    label: str | None = _flag("--label", resume=False)
+    output_root: Path | None = _flag("--output-root", resume=False)
+    out_dir: Path | None = _flag("--out-dir", resume=False)  # 新しく作る出力フォルダ、または --from で再開するフォルダ
+    config: Path | None = _flag("--config")   # 設定ファイルを引数で選んだとき（中身は KitConfig で渡す）
+    captures_root: Path | None = _flag("--captures-root")
+    assets_root: Path | None = _flag("--assets-root")
+    actions: Path | None = _flag("--actions")
+    url_map: list[tuple[str, str]] = _flag("--url-map", default_factory=list)
+    channel: str | None = _flag("--channel")
+    executable: str | None = _flag("--executable")
+    engine: str | None = _flag("--engine")
+    engine_url: str | None = _flag("--engine-url")
+    speaker: int | None = _flag("--speaker")
+    dictionaries: list[str] | None = _flag("--dictionary")  # None なら設定の voice.dictionaries
+    reuse_run: Path | None = _flag("--reuse-run")  # 前の出力フォルダ。その work/narration の WAV を使い回し、変わった段落だけ合成する
+    render_mode: str | None = _flag("--render-mode")  # slides / interactive。台本の reel.render_mode より優先（None なら台本・既定）
+    allow_placeholders: bool = _flag("--allow-placeholders", False)
+    no_capture: bool = _flag("--no-capture", False)  # 撮影せず、撮影素材のフォルダにある画像を使う
+    offline: bool = _flag("--offline", False)
+    force: bool = _flag("--force", False)
+    from_stage: str | None = _flag(None)   # 続きのコマンドの --from は、止まった段から決める
+    dry_run: bool = _flag(None, False)
+    ffmpeg: str = _flag(None, "ffmpeg")    # この 3 つは引数に無い（テスト用）
+    ffprobe: str = _flag(None, "ffprobe")
+    platform: str | None = _flag(None)
+
+
+def quote_arg(text: str, platform: str | None = None) -> str:
+    """表示するコマンドの引数を、そのまま貼れる形に囲む（Windows は PowerShell、ほかは sh）。
+
+    PowerShell では、ふつうは "…" で囲む（コマンド プロンプトでも同じ意味になる）。"…" の中で働く文字（$・`・引用符）が
+    あるときだけ '…' にして、中の引用符を 2 つ重ねる（PowerShell は ‘ ’ なども引用符とみなす）。
+    """
+    if not is_windows(platform):
+        return shlex.quote(text)
+    if re.fullmatch(r"--?[A-Za-z-]+|[A-Za-z0-9_.:=/\\+][A-Za-z0-9_.:=/\\+-]*", text):
+        return text   # - で始まり . や : を含むものは、囲まないと PowerShell が 2 つに分けることがある
+    if re.search(r'[$`"“”„]', text):
+        return "'" + re.sub(r"(['‘’‚‛])", r"\1\1", text) + "'"
+    return f'"{text}"'
 
 
 @dataclass
@@ -156,8 +186,6 @@ def _sha256(path: Path) -> str:
 
 
 def _folder_part(text: str) -> str:
-    import re
-
     s = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "", text).strip()
     return re.sub(r"\s+", "-", s)
 
@@ -288,25 +316,27 @@ class Maker:
         return list(self.stages[start:])
 
     def command(self, from_stage: str | None = None) -> str:
+        """同じ指定で作るコマンド。from_stage を渡すと、この出力フォルダの続きから作るコマンド。
+
+        結果に関わる指定（MakeOptions の、引数のある項目）はすべて書く。書き忘れると、続きだけ別の声や別の画像になるため。
+        """
         parts = ["erkit", "make", str(self.storyboard)]
+        resuming = bool(from_stage) and self.out_dir is not None
         if from_stage:
             parts += ["--from", from_stage]
-            if self.out_dir is not None:
-                parts += ["--out-dir", str(self.out_dir)]
-        for flag, val in (("--serve", self.o.serve), ("--label", self.o.label if not from_stage else None),
-                          ("--assets-root", self.o.assets_root), ("--actions", self.o.actions),
-                          ("--channel", self.o.channel), ("--reuse-run", self.o.reuse_run)):
-            if val:
-                parts += [flag, str(val)]
-        if self.render_mode_source == "command":  # 台本と違う作り方を続きでも使う
-            parts += ["--render-mode", self.render_mode]
-        if self.o.offline:
-            parts.append("--offline")
-        if self.o.allow_placeholders:
-            parts.append("--allow-placeholders")
-        if self.o.no_capture:
-            parts.append("--no-capture")
-        return " ".join(f'"{p}"' if " " in p else p for p in parts)
+        if resuming:
+            parts += ["--out-dir", str(self.out_dir)]
+        for f in dataclasses.fields(self.o):
+            flag, value = f.metadata["flag"], getattr(self.o, f.name)
+            if flag is None or value is None or value is False or (resuming and not f.metadata["resume"]):
+                continue
+            if value is True:
+                parts.append(flag)
+                continue
+            for v in value if isinstance(value, list) else [value]:
+                text = "=".join(v) if isinstance(v, tuple) else str(v)   # --url-map は 旧=新
+                parts += [f"{flag}={text}"] if text.startswith("-") else [flag, text]
+        return " ".join(quote_arg(p) for p in parts)
 
     # ------------------------------------------------------------ ネットワークの確かめ
 

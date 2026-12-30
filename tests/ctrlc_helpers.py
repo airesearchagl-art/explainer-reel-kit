@@ -39,8 +39,8 @@ def _wait_text(proc: subprocess.Popen, out: Path, text: str) -> None:
                        + out.read_text(encoding="utf-8", errors="replace"))
 
 
-def _drive(argv: list[str], out: Path, ready: str, delay: float) -> tuple[int, float]:
-    """argv を動かし、出力に ready が出たら Ctrl+C を送り、終わるのを待つ。"""
+def _drive(argv: list[str], out: Path, ready: str, delay: float, presses: int) -> tuple[int, float]:
+    """argv を動かし、出力に ready が出たら Ctrl+C を presses 回（0.2 秒おき）送り、終わるのを待つ。"""
     env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
     with open(out, "wb") as f:
         proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, env=env,
@@ -49,10 +49,15 @@ def _drive(argv: list[str], out: Path, ready: str, delay: float) -> tuple[int, f
             _wait_text(proc, out, ready)
             time.sleep(delay)
             t0 = time.monotonic()
-            if sys.platform == "win32":
-                os.kill(0, signal.CTRL_C_EVENT)      # このコンソールにつながるすべて（中継ぎは無視する）
-            else:
-                os.killpg(proc.pid, signal.SIGINT)
+            for i in range(presses):
+                if i:
+                    time.sleep(0.2)
+                    if proc.poll() is not None:
+                        break
+                if sys.platform == "win32":
+                    os.kill(0, signal.CTRL_C_EVENT)      # このコンソールにつながるすべて（中継ぎは無視する）
+                else:
+                    os.killpg(proc.pid, signal.SIGINT)
             return proc.wait(STOP_SEC), time.monotonic() - t0
         finally:
             if proc.poll() is None:
@@ -60,13 +65,14 @@ def _drive(argv: list[str], out: Path, ready: str, delay: float) -> tuple[int, f
                 proc.wait()
 
 
-def interrupt(argv: list[str], out: Path, ready: str, *, delay: float = 0.3) -> Interrupted:
+def interrupt(argv: list[str], out: Path, ready: str, *, delay: float = 0.3, presses: int = 1) -> Interrupted:
     """``python <argv>`` を動かし、出力に ready が出た少し後に Ctrl+C を送って、終わり方を返す。"""
     cmd = [sys.executable, *map(str, argv)]
     if sys.platform != "win32":
-        code, sec = _drive(cmd, out, ready, delay)
+        code, sec = _drive(cmd, out, ready, delay, presses)
     else:
-        relay = subprocess.run([sys.executable, str(Path(__file__).resolve()), str(out), ready, str(delay), *cmd],
+        relay = subprocess.run([sys.executable, str(Path(__file__).resolve()), str(out), ready, str(delay),
+                                str(presses), *cmd],
                                creationflags=subprocess.CREATE_NO_WINDOW, stdin=subprocess.DEVNULL,
                                capture_output=True, text=True, encoding="utf-8", errors="replace",
                                timeout=READY_SEC + STOP_SEC + 30)
@@ -83,8 +89,8 @@ def _relay_main() -> int:
 
     ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False)   # Ctrl+C を無視する設定を、子に引き継がせない
     signal.signal(signal.SIGINT, lambda *a: None)               # 中継ぎ自身は止まらない
-    out, ready, delay, *cmd = sys.argv[1:]
-    code, sec = _drive(cmd, Path(out), ready, float(delay))
+    out, ready, delay, presses, *cmd = sys.argv[1:]
+    code, sec = _drive(cmd, Path(out), ready, float(delay), int(presses))
     print(code, round(sec, 2))
     return 0
 

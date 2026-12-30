@@ -49,4 +49,11 @@ def hold_interrupt(drop: bool = False) -> Iterator[None]:
         raise KeyboardInterrupt
 
 
-__all__ = ["EXIT_INTERRUPTED", "MESSAGE", "from_interrupt", "hold_interrupt"]
+def exit_interrupted() -> int:
+    """Ctrl+C で止めたコマンドの終わり。このあと届く Ctrl+C（2 度押し）は無視し、終了コードを必ず 130 にする。"""
+    if threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+    return EXIT_INTERRUPTED
+
+
+__all__ = ["EXIT_INTERRUPTED", "MESSAGE", "exit_interrupted", "from_interrupt", "hold_interrupt"]

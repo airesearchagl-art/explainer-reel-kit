@@ -13,7 +13,7 @@ from typing import Sequence
 from . import __version__
 from . import storyboard as sb
 from . import doctor
-from .interrupt import EXIT_INTERRUPTED, MESSAGE, from_interrupt
+from .interrupt import EXIT_INTERRUPTED, MESSAGE, exit_interrupted, from_interrupt
 from .deck import cli as deck_cli
 from .llm import cli as llm_cli
 from .narration import cli as narration_cli
@@ -248,10 +248,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.print_help()
         return 2
     try:
-        return _dispatch(args)
+        code = _dispatch(args)
+        return exit_interrupted() if code == EXIT_INTERRUPTED else code
     except (KeyboardInterrupt, Exception) as e:
         if not from_interrupt(e):
             raise
+        exit_interrupted()
         print(MESSAGE, file=sys.stderr)
         return EXIT_INTERRUPTED
 
