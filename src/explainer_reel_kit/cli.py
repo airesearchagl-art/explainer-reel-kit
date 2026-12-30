@@ -128,7 +128,7 @@ def _cmd_capture(args) -> int:
         if args.check:
             doc = wc.load_storyboard(args.storyboard)
             path = args.actions or wc.default_actions_path(args.storyboard, doc["reel"]["id"])
-            rep = wc.crosscheck(doc, wc.load_actions(path))
+            rep = wc.crosscheck(doc, wc.load_actions(path), path.parent)
             for w in rep.warnings:
                 print(f"WARN {w}")
             for e in rep.errors:
