@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import json
+import struct
 import subprocess
 from pathlib import Path
 
 import pytest
 from interactive_helpers import timeline_doc, write_doc
-from reel_helpers import needs_ffmpeg
+from reel_helpers import ffprobe_sec, needs_ffmpeg
 
 from explainer_reel_kit.interactive import engine
 from explainer_reel_kit.interactive.render import (CHUNK, TIMESCALE, X264, Project, Renderer, concat_command,
-                                               encode_command, mux_command, plan_chunks, render)
+                                               encode_command, mux_command, plan_chunks, render,
+                                               supports_movie_timescale)
 from explainer_reel_kit.interactive.scenes import SceneError, fit_box, load_scenes
 from explainer_reel_kit.interactive.verify import SELECT_MAX_TERMS, Verifier, extract_args, merge_runs
 
@@ -51,6 +53,15 @@ def test_concat_and_mux_commands():
     m = mux_command("ffmpeg", Path("v.mp4"), Path("src.mp4"), Path("o.mp4"), 48000)
     assert m[m.index("-c") + 1] == "copy" and "1:a:0" in m and m[m.index("-movie_timescale") + 1] == "48000"
     assert "-movie_timescale" not in mux_command("ffmpeg", Path("v.mp4"), Path("s.mp4"), Path("o.mp4"), None)
+
+
+def test_video_only_files_state_movie_timescale():
+    """区間と連結にも -movie_timescale を付ける（ミリ秒のままだと、新しい ffmpeg で尺が 1 ms 弱短く出る）。"""
+    for cmd in (encode_command("ffmpeg", Path("seg.mp4"), movie_timescale=TIMESCALE),
+                concat_command("ffmpeg", Path("concat.txt"), Path("v.mp4"), TIMESCALE)):
+        assert cmd[cmd.index("-movie_timescale") + 1] == str(TIMESCALE) and cmd[-1].endswith(".mp4")
+    for cmd in (encode_command("ffmpeg", Path("seg.mp4")), concat_command("ffmpeg", Path("c.txt"), Path("v.mp4"))):
+        assert "-movie_timescale" not in cmd   # 対応していない ffmpeg
 
 
 def test_extract_args_state_bt709_and_keep_select_short():
@@ -135,6 +146,38 @@ def test_renderer_layers_and_credit_on_last_scene(tmp_path):
 # ---------------------------------------------------------------- 描いて検証する（ffmpeg）
 
 
+def _movie_header(path: Path) -> tuple[int, list[int]]:
+    """MP4 の (全体の時刻の細かさ, 編集リストの長さの並び)。"""
+    b = Path(path).read_bytes()
+    i, e = b.index(b"mvhd") + 4, b.index(b"elst") + 4
+    assert b[i] == 0 and b[e] == 0   # 版 0（32 ビット）
+    n = struct.unpack(">I", b[e + 4:e + 8])[0]
+    return struct.unpack(">I", b[i + 12:i + 16])[0], [struct.unpack(">I", b[e + 8 + 12 * k:e + 12 + 12 * k])[0] for k in range(n)]
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("first,n", [(1200, 83), (1191, 82), (0, 83), (1195, 86)])
+def test_length_is_exact_when_frames_are_not_whole_milliseconds(tmp_path, first, n):
+    """83 フレーム（2.7666… 秒）のようにミリ秒で割り切れない長さでも、区間・連結・ナレーション入りの尺がずれない。"""
+    from explainer_reel_kit.reel.mux import build_ffmpeg_command, movie_timescale_args
+    if not supports_movie_timescale("ffmpeg"):
+        pytest.skip("-movie_timescale の無い ffmpeg（4 以前）")
+    seg, video, out = tmp_path / "seg.mp4", tmp_path / "v.mp4", tmp_path / "o.mp4"
+    p = subprocess.Popen(encode_command("ffmpeg", seg, 30, 320, 180, TIMESCALE), stdin=subprocess.PIPE)
+    for i in range(first, first + n):   # 絵の内容で B フレームの並びが変わり、ずれる・ずれないが分かれる
+        p.stdin.write(bytes([i * 3 % 256]) * (320 * 180 * 3))
+    p.stdin.close()
+    assert p.wait() == 0
+    (tmp_path / "c.txt").write_text("file 'seg.mp4'\n", encoding="utf-8")
+    subprocess.run(concat_command("ffmpeg", tmp_path / "c.txt", video, TIMESCALE), check=True)
+    cmd, _ = build_ffmpeg_command("ffmpeg", video, [], n / 30, out, movie_timescale=movie_timescale_args("ffmpeg"))
+    subprocess.run(cmd, check=True)
+    for f in (seg, video, out):
+        ts, edits = _movie_header(f)
+        assert ts % 30 == 0 and edits[-1] == n * ts // 30, f.name
+        assert abs(ffprobe_sec(f, "v:0") - n / 30) < 1e-5, f.name
+
+
 @needs_ffmpeg
 def test_render_two_chunks_and_verify(tmp_path):
     """660 フレーム（区間 2 つ）を描き、尺・フレーム数・字幕の表示フレーム・切替を verify で確かめる。"""
@@ -149,6 +192,8 @@ def test_render_two_chunks_and_verify(tmp_path):
     write_doc(proj_dir / "data" / "render-timeline.json", doc)
     out = tmp_path / "out" / "x.mp4"
     rec = render(Project.from_dir(proj_dir), out, jobs=1, log=lambda s: None)
+    if supports_movie_timescale("ffmpeg"):
+        assert rec["movie_timescale"] == _movie_header(out)[0] == TIMESCALE
     assert out.is_file() and rec["segments"] == 2 and rec["frames"] == total
     probe = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(out)]))
     v = probe["streams"][0]

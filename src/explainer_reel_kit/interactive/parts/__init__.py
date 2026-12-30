@@ -10,9 +10,9 @@ from __future__ import annotations
 
 from .legacy import Table, card_text  # noqa: F401  （段階 1 からの場面コードの import をそのまま）
 
-from . import callout, cards, header, image, number, table  # noqa: E402
+from . import callout, cards, header, image, model3d, number, table  # noqa: E402
 
-PART_TYPES = {cls.TYPE: cls for mod in (header, cards, table, number, image, callout)
+PART_TYPES = {cls.TYPE: cls for mod in (header, cards, table, number, image, callout, model3d)
               for cls in mod.PARTS}
 
 __all__ = ["PART_TYPES", "Table", "card_text"]

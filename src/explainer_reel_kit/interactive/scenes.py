@@ -61,6 +61,11 @@ class SceneSet:
             self.compiled[sid] = cs
             self.funcs[sid] = cs.draw
 
+    @property
+    def notes(self) -> list[str]:
+        """止めないが知らせる注意（場面の順）。"""
+        return [n for c in self.compiled.values() for n in c.notes]
+
     def record(self) -> dict:
         return {"dir": str(self.dir) if self.dir else None, "sources": dict(self.sources),
                 "subtitle": "scenes" if self.subtitle else "default", "files": [str(p) for p in self.files],

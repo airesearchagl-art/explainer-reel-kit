@@ -97,7 +97,7 @@ scenes:
 知らない型・項目・動き、場面 id が台本に無い、語句がナレーションに無い・2 つの文にある、文が無い、表の知らない列、文字が枠に入らない（きっかけの直後・動きの終わり・場面の終わりで試し描きする）。
 誤りは `scenes.yaml scenes.s02.parts[1]（cards）.items[0]: …` の形で場所を示します。
 
-### 部品（11 種）
+### 部品（12 種）
 
 | 型 | 描くもの | 主な項目 | 動きの既定 |
 |---|---|---|---|
@@ -112,6 +112,7 @@ scenes:
 | `compare` | 左右の比較（題・本文・要点・結論・画像） | `left`・`right` | `slidein`・`roomhighlight` |
 | `callout` | 要点の囲み・帯・札・面、同じ場所で入れ替わる文、語句のマーカー | `text` か `texts`・`style`・`mark` | `stagger`・`switch: fadethrough` |
 | `flow` | 札・箱・文字を横に並べて矢印でつなぐ | `items`・`arrows` | `stagger`・`roomhighlight` |
+| `model3d` | SketchUp などの GLB の建物。断面でひらく（`cut`）・階ごとに持ち上げる（`lift`）・組み上がる順に見せる（`assemble`）。来歴ラベルを必ず出す。任意の依存 `.[model3d]` | `src`・`moves`・`labels` | — |
 
 **画像の来歴ラベル（`image`・`compare` の画像）**: 画像ごとに右下の外へ必ず出し、消す項目はありません。
 
@@ -120,6 +121,37 @@ scenes:
 - Python の場面コード（`f.img`）で画像を出すときは、来歴を `f.text` で自分で書きます（キットは止めません）
 
 どの型にも `box`・きっかけ（`at`・`sentence`・`delay`）・`until`・`speed` が書けます。
+
+#### 3D の建物（`model3d`）
+
+`interactive/model3d/` に、GLB の読み込み（`glb`）・階と種類の決め方（`rules`）・切り口（`cut`）・描画（`view`、ModernGL）を分けて置きます。部品は `parts/model3d.py`。ModernGL・NumPy は使うときだけ読み込み、無ければ入れ方を添えて描く前に止まります。
+
+| 点 | 決まり |
+|---|---|
+| 単位 | GLB はメートル。`depth`・`point` は mm で書く |
+| 注意 | 大きさがおかしい・階や種類が分からない・線だけの図形があるときは、`[scenes] 注意:`（合成の前の確かめ）と `[interactive] 注意:`（書き出し・sheet・stills）に出し、`run.json` の `warnings` に残す。止めない |
+| 止まる所 | 壊れた GLB・`.3d.yaml` の書き間違い・OpenGL 3.3 の使えない PC は、合成の前の確かめで、ファイルや項目の名前を添えて止まる |
+| 描画の場 | モデルと大きさの組ごとに持ち、描く間だけ自分の場に切り替える（大きさの違う 3D を 1 本の動画に入れても混ざらない） |
+| 階と種類 | グループの名前から（`2F_柱`）。種類の並びが組み上がりの順: 基礎・躯体・外装・屋根・設備・内装・外構 |
+| 階の中の人 | 入っているグループ（家具など）と一緒に出す。人・樹木は断面で切らず、手前の物は薄くする |
+| 切り口 | 部材ごとに線をつないで塗る。1 か所でも閉じない部材は塗らず、線だけにする |
+| 来歴ラベル | 必ず描く。`説明用再構成図`（既定）か `途中成果` だけ |
+| 絵のためおき | 同じ部品の前の絵を消してから次を描くので、1 枚だけ残る |
+| GLB の置き場 | 場面のフォルダの `assets/` に限る。外に置くと、差し替えても古い区間を使い回すため。絶対パス・`..`・別の PC を指す名前は、開く前に止める |
+| 読めないもの | 圧縮された GLB、外のファイルや URL を読む glTF（止まる） |
+
+GLB の隣の `<名前>.3d.yaml`（無くてもよい）で、決め方を変えられます:
+
+```yaml
+scale: 0.001                                    # 単位が違うモデルの倍率
+floors: {1F: [0, 4000], 2F: [4000, 8000]}       # 名前で決まらない部材の、階の高さの範囲（mm）
+stages:                                         # 種類と、名前に含む語。並びが組み上がりの順
+  - {name: 躯体, words: [柱, 梁, スラブ]}
+  - {name: 外装, words: [外壁, 窓]}
+hide: [作業用]                                   # 描かない部材
+fixed: [樹木]                                    # 切らず、持ち上げない部材
+```
+
 色の名前: `text`・`text2`・`text3`・`teal`・`teal_d`・`amber`・`blue`・`green`・`coral`・`ink`・`line`。
 部品の見本の静止画（ダミーの中身）は `python -m explainer_reel_kit.interactive gallery --out フォルダ`（PNG はリポジトリに入れない）。
 
@@ -139,7 +171,7 @@ scenes:
 | `fadethrough` | 入れ替え | 0.09 ＋ 0.21 |
 | `beforeafter` | 比べ方（左右の画像） | 2.2 |
 
-ぼかし・拡大縮小・3D は描かず、位置と濃さだけを使います。
+`model3d` のほかは、ぼかし・拡大縮小・3D を描かず、位置と濃さだけを使います。
 
 ## Python の場面コード（部品で足りないとき）
 
@@ -220,7 +252,8 @@ scenes:
 | 図面の細線が消える | 縮小の割合で線を太らせる（既定の場面も） |
 | 表の行の取り違え | 行・列は見出しの文字でだけ指定（番号・無い見出しは誤り） |
 | 文字のはみ出し | 入らなければ場面・秒・フレームを添えて止まる |
+| 尺が 1 ms 弱短く出る（新しい ffmpeg） | 区間・連結・ナレーションの合成の全部に `-movie_timescale` を付け、編集リストをミリ秒で丸めない |
 
 ## 書体と依存
 
-依存は Pillow と ffmpeg だけ。書体は同梱の Noto Sans JP（Regular・Bold の OTF、SIL OFL 1.1。[fonts/README.md](../../src/explainer_reel_kit/interactive/fonts/README.md)、[THIRD_PARTY.md](../../THIRD_PARTY.md)）。`erkit doctor` の「コード描画」の行で確かめます。
+依存は Pillow と ffmpeg だけ（部品 `model3d` を使うときだけ ModernGL と NumPy）。書体は同梱の Noto Sans JP（Regular・Bold の OTF、SIL OFL 1.1。[fonts/README.md](../../src/explainer_reel_kit/interactive/fonts/README.md)、[THIRD_PARTY.md](../../THIRD_PARTY.md)）。`erkit doctor` の「コード描画」の行で確かめます。
