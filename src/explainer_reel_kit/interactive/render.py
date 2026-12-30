@@ -10,7 +10,9 @@
 はまりやすい点を仕組みで防ぐ:
 - 1: 区間は 600 フレーム固定（30 の倍数）。場面の境界では切らない（最後の区間だけ短い）
 - 2: 書き出しの scale で ``out_color_matrix=bt709:out_range=limited``、コンテナにも bt709 を書く（取り出しは verify が明示）
-- 6: ``-movie_timescale`` は ffmpeg が対応しているとき（5 以降）だけ付ける（古い ffmpeg では音声の長さの表示がミリ秒に丸まる）
+- 6: ``-movie_timescale`` は ffmpeg が対応しているとき（5 以降）だけ付ける（古い ffmpeg では音声の長さの表示がミリ秒に丸まる）。
+  映像だけの MP4（区間・連結）にも付ける。付けないと、編集リスト（B フレームの待ちを飛ばす印）がミリ秒で書かれ、
+  新しい ffmpeg（8.1.2 で確認。6.1.1 では出ない）では絵の内容によって尺が 1 ms 弱短く出る（フレーム数は合うのに検証の「尺」が要確認になる）
 """
 from __future__ import annotations
 
@@ -126,21 +128,24 @@ def plan_chunks(nframes: int, chunk: int = CHUNK) -> list[tuple[int, int]]:
     return [(a, min(nframes, a + chunk)) for a in range(0, nframes, chunk)]
 
 
+def _movie_ts(value: int | None) -> list[str]:
+    return ['-movie_timescale', str(value)] if value else []
+
+
 def encode_command(ffmpeg: str, out: Path, fps: int = engine.FPS, width: int = engine.W,
-                   height: int = engine.H) -> list[str]:
+                   height: int = engine.H, movie_timescale: int | None = None) -> list[str]:
     return [ffmpeg, *FF, '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{width}x{height}', '-r', str(fps),
-            '-i', '-', '-vf', VF, '-r', str(fps), *X264, str(out)]
+            '-i', '-', '-vf', VF, '-r', str(fps), *X264, *_movie_ts(movie_timescale), str(out)]
 
 
-def concat_command(ffmpeg: str, list_file: Path, out: Path) -> list[str]:
+def concat_command(ffmpeg: str, list_file: Path, out: Path, movie_timescale: int | None = None) -> list[str]:
     return [ffmpeg, *FF, '-y', '-f', 'concat', '-safe', '0', '-i', str(list_file), '-c', 'copy',
-            '-video_track_timescale', str(TIMESCALE), str(out)]
+            '-video_track_timescale', str(TIMESCALE), *_movie_ts(movie_timescale), str(out)]
 
 
 def mux_command(ffmpeg: str, video: Path, audio_source: Path, out: Path, movie_timescale: int | None) -> list[str]:
-    ts = ['-movie_timescale', str(movie_timescale)] if movie_timescale else []
     return [ffmpeg, *FF, '-y', '-i', str(video), '-i', str(audio_source), '-map', '0:v:0', '-map', '1:a:0',
-            '-c', 'copy', *ts, '-movflags', '+faststart', str(out)]
+            '-c', 'copy', *_movie_ts(movie_timescale), '-movflags', '+faststart', str(out)]
 
 
 def supports_movie_timescale(ffmpeg: str) -> bool:
@@ -169,12 +174,13 @@ def seg_path(build: Path, a: int, b: int) -> Path:
     return Path(build) / f"seg_{a:05d}_{b:05d}.mp4"
 
 
-def render_segment(r: Renderer, a: int, b: int, out: Path, ffmpeg: str = 'ffmpeg') -> dict:
+def render_segment(r: Renderer, a: int, b: int, out: Path, ffmpeg: str = 'ffmpeg',
+                   movie_timescale: int | None = None) -> dict:
     """フレーム [a, b) を 1 つの区間ファイルにする。表示リストが前と同じなら描画を使い回す。"""
     out = Path(out)
     tmp = out.with_name(out.stem + '.part.mp4')
-    p = subprocess.Popen(encode_command(ffmpeg, tmp, r.T.fps, r.T.width, r.T.height), stdin=subprocess.PIPE,
-                         stderr=subprocess.PIPE)
+    p = subprocess.Popen(encode_command(ffmpeg, tmp, r.T.fps, r.T.width, r.T.height, movie_timescale),
+                         stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     prev, data, drawn = None, None, 0
     t0 = time.time()
     try:
@@ -212,10 +218,10 @@ def _init_worker(project: Project) -> None:
     _WORKER = Renderer(project)
 
 
-def _work(args: tuple[int, int, str, str]) -> dict:
-    a, b, out, ffmpeg = args
+def _work(args: tuple[int, int, str, str, int | None]) -> dict:
+    a, b, out, ffmpeg, movie_timescale = args
     assert _WORKER is not None
-    return render_segment(_WORKER, a, b, Path(out), ffmpeg)
+    return render_segment(_WORKER, a, b, Path(out), ffmpeg, movie_timescale)
 
 
 # ---------------------------------------------------------------- 入力のハッシュ（区間を使い回してよいか）
@@ -278,9 +284,11 @@ def render(project: Project, out: Path, *, build_dir: Path | None = None, ffmpeg
     jobs = max(1, jobs or min(4, os.cpu_count() or 1))
     log(f"[interactive] {T.nframes} フレーム（{T.total:.3f}s）、区間 {len(chunks)}（描く {len(todo)}）、並列 {min(jobs, max(1, len(todo)))}")
     results: list[dict] = []
+    has_movie_ts = supports_movie_timescale(ffmpeg)
+    video_ts = TIMESCALE if has_movie_ts else None
     if todo:
         if jobs > 1 and len(todo) > 1:
-            args = [(a, b, str(seg_path(build, a, b)), ffmpeg) for a, b in todo]
+            args = [(a, b, str(seg_path(build, a, b)), ffmpeg, video_ts) for a, b in todo]
             try:
                 with ProcessPoolExecutor(max_workers=min(jobs, len(todo)), initializer=_init_worker,
                                          initargs=(project,)) as ex:
@@ -296,20 +304,21 @@ def render(project: Project, out: Path, *, build_dir: Path | None = None, ffmpeg
                 raise RenderError(f"区間を描けませんでした: {type(e).__name__}: {e}") from e
         else:
             for a, b in todo:
-                res = render_segment(r, a, b, seg_path(build, a, b), ffmpeg)
+                res = render_segment(r, a, b, seg_path(build, a, b), ffmpeg, video_ts)
                 results.append(res)
                 log(f"[interactive] seg {a:05d}-{b:05d} {res['frames']} frames（描いた {res['drawn']}）{res['sec']}s")
 
     lst = build / 'concat.txt'
     lst.write_text(''.join(f"file '{seg_path(build, a, b).name}'\n" for a, b in chunks), encoding='utf-8')
     video = build / 'video_only.mp4'
-    _run(concat_command(ffmpeg, lst, video), '区間の連結')
-    ts = None
+    _run(concat_command(ffmpeg, lst, video, video_ts), '区間の連結')
+    ts = video_ts
     if audio_source is not None:
         audio_source = Path(audio_source)
         if not audio_source.is_file():
             raise RenderError(f"音声の正本がありません: {audio_source}")
-        if supports_movie_timescale(ffmpeg):
+        ts = None
+        if has_movie_ts:
             ts = audio_sample_rate(ffprobe, audio_source) if shutil.which(ffprobe) or Path(ffprobe).is_file() else None
         muxed = build / 'muxed.mp4'
         _run(mux_command(ffmpeg, video, audio_source, muxed, ts), '音声の結合')
