@@ -209,6 +209,68 @@ def test_parts_that_do_not_fit_stop(tmp_path):
         _compiled(tmp_path, [{"type": "table", "columns": ["a", "b"], "widths": [400, 400], "rows": [["一", "二"]]}])
 
 
+def _note_ops(tmp_path, anns, wide=False, size=(640, 480)):
+    """注記つきの画像を描いた表示リスト（出そろった時）と、px への倍率。"""
+    from PIL import Image
+
+    (tmp_path / "scenes" / "assets").mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", size, "white").save(tmp_path / "scenes" / "assets" / "p.png")
+    part = {"type": "image", "images": [{"src": "p.png"}], "annotations": anns}
+    doc = timeline_doc(sentences=[], cues=[]) if wide else _doc(sentences=[], cues=[])
+    r = Renderer(_project(tmp_path, doc, {"a": [part]}))
+    return r.layers(44)[0]
+
+
+def _leader_and_chip(ops):
+    """引き出し線の (始まり, 終わり) と、札の枠 (x0, y0, x1, y1)。どちらも px。"""
+    (rel, x0, y0), = [(k[1], x, y) for k, x, y, _ in ops if k[0] == "path"]
+    chip, = [(x + engine.M, y + engine.M, x + engine.M + k[1], y + engine.M + k[2])
+             for k, x, y, _ in ops if k[0] == "rr" and k[4] == "#ffffffe0"]
+    return [(x0 + a, y0 + b) for a, b in (rel[0], rel[-1])], chip
+
+
+@pytest.mark.parametrize("dx,dy", [(None, None), (-120, -60), (120, 60), (-120, 80), (0, -90), (160, 0), (300, 10)])
+@pytest.mark.parametrize("x", [2, 200, 420, 560, 638])
+def test_note_leader_always_meets_its_label(tmp_path, x, dx, dy):
+    """図のどこを指しても、札は枠の中、線は画面の中で札に届き、札は指した点を隠さない。"""
+    an = {"shape": "label", "xy": [x, 240], "text": "右下の長めの注記の文です"}
+    an.update({k: v for k, v in (("dx", dx), ("dy", dy)) if v is not None})
+    (start, end), (x0, y0, x1, y1) = _leader_and_chip(_note_ops(tmp_path, [an]))
+    assert 60 - 2 <= x0 and x1 <= 1020 + 2
+    assert 0 <= end[0] <= 1080
+    gap = max(x0 - end[0], end[0] - x1, y0 - end[1], end[1] - y1, 0)
+    assert gap <= 14, (end, (x0, y0, x1, y1))                       # 横長と同じく、札の横では 8 目盛りだけ離れる
+    assert not (x0 < start[0] < x1 and y0 < start[1] < y1)
+
+
+def test_note_that_fits_is_not_moved_and_landscape_is_unchanged(tmp_path):
+    an = {"shape": "label", "xy": [100, 240], "text": "近くの注記"}
+    (s, e), (x0, _, _, _) = _leader_and_chip(_note_ops(tmp_path / "t", [an]))
+    assert (e[0] - s[0], e[1] - s[1]) == (180, -90) and abs(x0 - e[0] - 12) <= 1
+    an = {"shape": "label", "xy": [638, 240], "text": "右下の長めの注記の文です"}   # 横長は、端でも元の向きのまま
+    (s, e), (x0, _, _, _) = _leader_and_chip(_note_ops(tmp_path / "w", [an], wide=True))
+    assert (e[0] - s[0], e[1] - s[1]) == (120, -60) and abs(x0 - e[0] - 8) <= 1
+
+
+def test_box_text_stays_inside_and_too_long_notes_stop(tmp_path):
+    ops = _note_ops(tmp_path, [{"shape": "box", "rect": [560, 100, 70, 60], "text": "枠の下に出す長めの文"}])
+    t, size, x, _ = next(t for t in _texts(ops) if t[0].startswith("枠の下"))
+    assert x + engine.TP + tw(t, "B", size) <= 1020 + 2
+    with pytest.raises(LayoutError, match="注記が枠の幅に入りません"):
+        _note_ops(tmp_path, [{"shape": "label", "xy": [10, 10], "text": "とても長い注記の文" * 4}])
+
+
+def test_provenance_label_is_on_the_left(tmp_path):
+    """右の端は投稿のアプリのボタンが重なるので、必ず見せる来歴ラベルは左に寄せる。"""
+    t = next(t for t in _texts(_note_ops(tmp_path, [])) if t[0] == "説明用再構成図")
+    assert abs(t[2] + engine.TP - 60) <= 1
+    engine.set_canvas("9:16")
+    from explainer_reel_kit.interactive.scenes import draw_label
+    f = new_frame()
+    draw_label(f, "実キャプチャ")
+    assert abs(_texts(f.ops)[0][2] + engine.TP - 60) <= 1
+
+
 def test_subtitles_use_the_narrow_band(tmp_path):
     text = "部屋の空気には、目に見えない水が混じっています"
     assert wrap_subtitle(text) == [text]

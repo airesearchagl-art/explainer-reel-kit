@@ -260,11 +260,16 @@ draw_heading = _heading   # 場面コードから、既定の場面と同じ見�
 
 
 def draw_label(f: Frame, label: str, right: float | None = None, top: float | None = None) -> None:
-    """区分の表示（slides の Provenance Label: 24px・明るい灰色・右寄せ）。消す設定は無い。"""
+    """区分の表示（slides の Provenance Label: 24px・明るい灰色・右寄せ）。消す設定は無い。
+
+    縦長では、右の端に投稿のアプリのボタンが重なるので、画像の枠の左端から左寄せ（right を書けば、その右寄せ）。
+    """
     cv = canvas()
-    right = cv.label_right if right is None else right
     top = cv.image_box[1] + cv.image_box[3] + LABEL_GAP if top is None else top
-    f.text(label, right, top, size=LABEL_SIZE, color=LABEL_COLOR, anchor="r")
+    if cv.tall and right is None:
+        f.text(label, cv.image_box[0], top, size=LABEL_SIZE, color=LABEL_COLOR)
+        return
+    f.text(label, cv.label_right if right is None else right, top, size=LABEL_SIZE, color=LABEL_COLOR, anchor="r")
 
 
 def _view_at(t: float, sc: dict) -> dict | None:

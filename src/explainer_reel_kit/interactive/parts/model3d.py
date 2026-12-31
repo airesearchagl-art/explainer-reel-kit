@@ -332,7 +332,9 @@ class Model3D(Part):
             f.circ(x, y, 12, fill=CHIP_ON, a=a * min(1, k * 3))
             q = a * max(0.0, min(1.0, k * 2 - 1))
             f.rr(tx - L["wd"] / 2, ty - 26, L["wd"], 52, r=26, fill=CHIP_ON, a=q); f.text(L["text"], tx, ty - 14, size=28, w="B", color="#ffffff", anchor="c", a=q)
-        f.text(self.spec.get("label", DEFAULT_LABEL), self.x + self.bw, self.y + self.bh + 8, size=24, color=engine.TEXT2, anchor="r")
+        tall = engine.canvas().tall   # 縦長は左寄せ（右の端は投稿のアプリのボタンが重なる）
+        f.text(self.spec.get("label", DEFAULT_LABEL), self.x + (0 if tall else self.bw), self.y + self.bh + 8, size=24,
+               color=engine.TEXT2, anchor="l" if tall else "r")
 
     def _chips(self, f, t, a):
         for v in self.moves:
