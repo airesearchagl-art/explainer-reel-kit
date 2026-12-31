@@ -6,11 +6,10 @@
 <link rel="stylesheet" href="../../_shared/still.css">
 <style>
 /* 絵の置き場所と文字の大きさを、形ごとに決める。いちばん大きな水滴が、文字と重ならない所に来るようにする */
-.art { left: auto; right: 0; width: 1200px; }
+.art { left: auto; right: 0; width: 1200px; }              /* 横長は右に寄せる（左端は幕に隠れる） */
 .question { --q: 176px; }
 .question > :first-child { --q: 128px; }
-html[data-shape="portrait"] .art { width: 100%; top: 250px; height: 1100px; }
-html[data-shape="vertical"] .art { width: 100%; top: 420px; height: 1300px; }
+html[data-shape="portrait"] .art, html[data-shape="vertical"] .art { width: 100%; }
 html[data-shape="portrait"] .question, html[data-shape="vertical"] .question { --q: 134px; }
 html[data-shape="portrait"] .question > :first-child, html[data-shape="vertical"] .question > :first-child { --q: 104px; }
 </style>

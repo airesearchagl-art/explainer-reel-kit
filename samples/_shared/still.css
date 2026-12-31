@@ -19,7 +19,7 @@
   --name: 66px;
   --tagline: 46px;
 }
-html[data-shape="portrait"], html[data-shape="vertical"] { --edge: 60px; --q: 140px; --name: 56px; --tagline: 42px; }
+html[data-shape="portrait"], html[data-shape="vertical"] { --edge: 60px; --q: 140px; --name: 56px; --tagline: 36px; }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { width: 100vw; height: 100vh; overflow: hidden; }
@@ -35,7 +35,7 @@ body {
 .art { position: absolute; inset: 0; width: 100%; height: 100%; }
 
 /* 文字の後ろを暗くする幕（横長は左、縦の形は上と下） */
-.shade { position: absolute; inset: 0; background: linear-gradient(90deg, var(--bg) 0, color-mix(in srgb, var(--bg) 85%, transparent) 36%, transparent 60%); }
+.shade { position: absolute; inset: 0; background: linear-gradient(90deg, var(--bg) 0 38%, transparent 64%); }
 html[data-shape="portrait"] .shade, html[data-shape="vertical"] .shade {
   background: linear-gradient(180deg, var(--bg) 0, color-mix(in srgb, var(--bg) 75%, transparent) 26%, transparent 42%,
                               transparent 70%, color-mix(in srgb, var(--bg) 92%, transparent) 88%, var(--bg) 100%);
