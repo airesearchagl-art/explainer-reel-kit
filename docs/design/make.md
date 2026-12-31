@@ -104,12 +104,13 @@ interactive の出力（`<output_name>.srt`・`checks/`・`work/render-timeline.
 ### 再開（--from）
 
 - 段が失敗すると、`run.json` の `resume` と画面に「直したら、そこから」のコマンドが出る（`erkit make <台本> --from <段> --out-dir <出力フォルダ>`）
-- **Ctrl+C で止めたとき**も同じ: `run.json` の `status` とその段が `interrupted` になり、`resume` と画面に「続きから作る」のコマンドが出る（終了コード 130。どの段でも同じ）。ブラウザや ffmpeg にも Ctrl+C が届いて先に終わり、片付けで別の例外が起きても、失敗ではなく中断として記録する
+- **Ctrl+C で止めたとき**も同じ（0.6.0 から）: `run.json` の `status` とその段が `interrupted` になり、`resume` と画面に「続きから作る」のコマンドが出る（終了コード 130。どの段でも同じ）。ブラウザや ffmpeg にも Ctrl+C が届いて先に終わり、片付けで別の例外が起きても、失敗ではなく中断として記録する
   - `voice`: 止める前に合成の終わったナレーション（`durations.json` に記録のあるもの）は、続きでそのまま使う。WAV とその記録は、途中で止めても必ずそろえて書く
   - `capture`: 続きでは、はじめから撮り直す
 - `--out-dir` を省略すると、出力先のルートで、この台本（reel id）の最後の実行を探す
 - `--from <段>` は、それより前の段が前回 ok か省略で終わっているときだけ使える。`--from verify` は interactive だけ
 - 再開のコマンドには、作り始めた時の引数をすべて書く（`--speaker`・`--captures-root`・`--engine-url`・`--url-map`・`--config`・`--dictionary`・`--render-mode`・`--force` など）。出力フォルダが決まると要らない `--label`・`--output-root` だけ省く。引数は `MakeOptions` の項目の定義（`_flag`）から作るので、引数を足すときはそこに名前を書く（書き忘れると `tests/test_resume_command.py` が失敗する）
+  - 0.6.0 から。0.5.2 までの版が出したコマンドには `--speaker`・`--captures-root`・`--url-map` などが入っていないので、続けるときに自分で足す
   - 空白・日本語・記号を含む値は囲む。Windows では PowerShell、ほかの OS では sh に、そのまま貼れる形
   - 書いた引数の値（フォルダ・URL）は、画面と `run.json` にそのまま残る。URL にパスワードやトークンを入れない。環境変数（`ERKIT_CAPTURES_ROOT` など）で変えた設定は入らないので、同じウィンドウで続ける
 - 作り方: `--from` で `--render-mode` を付けなければ、前回の `run.json` の `render_mode` を使う（0.5.1 から。前は台本の指定に戻っていた）。`--render-mode` が前回と違えば、出力フォルダを書き換えずに止める（終了コード 2。新しい出力フォルダで作り直す）
