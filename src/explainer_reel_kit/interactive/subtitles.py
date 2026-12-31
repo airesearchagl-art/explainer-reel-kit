@@ -16,15 +16,13 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from .canvas import LANDSCAPE, canvas
 from .engine import NO_HEAD, NO_TAIL, SHORT_LAST, LayoutError, is_ascii_word, tw, visible_len
 
-SUB_SIZE = 42
-SUB_WEIGHT = 'R'
-SUB_MAXW = 1720          # 字幕 1 行の最大幅（px）
+SUB_WEIGHT = 'R'         # 大きさ・1 行の幅・位置は画面の形ごと（canvas の sub_size・sub_maxw・sub_y1・sub_y2）
+SUB_SIZE, SUB_MAXW = LANDSCAPE.sub_size, LANDSCAPE.sub_maxw   # 横長の値
 SUB_ONE_LINE = 0.80      # この割合までの幅なら 1 行のまま
 SUB_COLOR = '#ffffff'
-SUB_Y1 = 988             # 1 行のときの文字の上端
-SUB_Y2 = (960, 1018)     # 2 行のとき
 BREAK_AFTER = '、。'
 NON_COMMA_COST = 3000    # 読点・句点の直後以外で折るときの重み（避ける）
 SHORT_LAST_COST = 10000  # 2 行目が 2 文字以下（句読点は数えない）になる折り方の重み（読点の後でも避ける）
@@ -32,7 +30,8 @@ SHORT_LAST_COST = 10000  # 2 行目が 2 文字以下（句読点は数えない
 
 def wrap_subtitle_info(text: str) -> tuple[list[str], bool]:
     """字幕を 1〜2 行に分ける。戻り値 (行の並び, 読点・句点の直後で折ったか（1 行なら True）)。"""
-    if tw(text, SUB_WEIGHT, SUB_SIZE) <= SUB_MAXW * SUB_ONE_LINE:
+    size, sub_maxw = canvas().sub_size, canvas().sub_maxw
+    if tw(text, SUB_WEIGHT, size) <= sub_maxw * SUB_ONE_LINE:
         return [text], True
     best, best_cost = None, None
     for i in range(1, len(text)):
@@ -41,8 +40,8 @@ def wrap_subtitle_info(text: str) -> tuple[list[str], bool]:
             continue
         if is_ascii_word(a[-1]) and is_ascii_word(b[0]):
             continue
-        wa, wb = tw(a, SUB_WEIGHT, SUB_SIZE), tw(b, SUB_WEIGHT, SUB_SIZE)
-        if wa > SUB_MAXW or wb > SUB_MAXW:
+        wa, wb = tw(a, SUB_WEIGHT, size), tw(b, SUB_WEIGHT, size)
+        if wa > sub_maxw or wb > sub_maxw:
             continue
         cost = abs(wa - wb)
         if a[-1] not in BREAK_AFTER:
@@ -76,7 +75,7 @@ def cue_lines(cue: dict) -> list[str]:
         if len(lines) > 2:
             raise LayoutError(f'字幕は 2 行までです（{len(lines)} 行）: {cue.get("text")}')
         for s in lines:
-            if tw(s, SUB_WEIGHT, SUB_SIZE) > SUB_MAXW:
+            if tw(s, SUB_WEIGHT, canvas().sub_size) > canvas().sub_maxw:
                 raise LayoutError(f'字幕の行が幅に収まりません: {s}')
         return list(lines)
     return wrap_subtitle(cue['text'])
@@ -88,9 +87,10 @@ def draw_subtitle(f, frame, T):
     if not c:
         return
     lines = cue_lines(c)
-    ys = [SUB_Y1] if len(lines) == 1 else list(SUB_Y2)
+    cv = canvas()
+    ys = [cv.sub_y1] if len(lines) == 1 else list(cv.sub_y2)
     for s, y in zip(lines, ys):
-        f.text(s, 960, y, size=SUB_SIZE, color=SUB_COLOR, w=SUB_WEIGHT, anchor='c')
+        f.text(s, cv.w / 2, y, size=cv.sub_size, color=SUB_COLOR, w=SUB_WEIGHT, anchor='c')
 
 
 # ---------------------------------------------------------------- SRT

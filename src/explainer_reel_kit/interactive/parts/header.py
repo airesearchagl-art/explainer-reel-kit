@@ -2,7 +2,8 @@
 """見出しの部品: header（画面の上の見出し）・heading（段の見出し・一行の見出し）・title（中央の題）。"""
 from __future__ import annotations
 
-from ..engine import LINE, STEP_DONE, TEAL, TEXT, TEXT2, TEXT3, W, Frame, tw
+from ..canvas import canvas
+from ..engine import LINE, STEP_DONE, TEAL, TEXT, TEXT2, TEXT3, Frame, LayoutError, tw, wrap_heading
 from .base import COLOR, LINES, SIZE, Part, as_lines, color
 
 TEXT_ENTER = ("fade-in", "stagger-T03", "typewriter", "cut", "fade")
@@ -55,7 +56,18 @@ class Header(Part):
     DEFAULTS = {"motion": "fade-in"}
     FIXED_BOX = (96, 60, 1728, 84)
 
+    @classmethod
+    def fixed_box(cls):
+        cv = canvas()
+        if not cv.tall:
+            return cls.FIXED_BOX
+        x, y, w, h = cv.head_box
+        return (x, y - 44, w, h + 44)   # 題の上に、札と進行表示の行
+
     def build(self):
+        if canvas().tall:
+            self._build_tall()
+            return
         self.size = self.spec.get("size", 48)
         self.check_fits(self.spec["title"], self.size, "B", 1824 - 126 - self._right_width() - 40, "見出し")
 
@@ -70,7 +82,53 @@ class Header(Part):
             w = max(w, 372 if pr["total"] > 4 else 360)
         return w
 
+    def _build_tall(self):
+        """縦長: 題を 2 行までで、入る中でいちばん大きくする（size を書けばその大きさ）。"""
+        cv = canvas()
+        _, _, w, h = cv.head_box
+        sizes = (self.spec["size"],) if "size" in self.spec else cv.head_sizes
+        for self.size in sizes:
+            self.rows = wrap_heading(self.spec["title"], self.size, w)
+            self.lh = int(self.size * 1.3)
+            if len(self.rows) <= cv.head_lines and self.lh * (len(self.rows) - 1) + self.size <= h:
+                return
+        raise LayoutError(f"見出しが {cv.head_lines} 行に入りません（文を短くするか size を小さくする）: {self.spec['title']}")
+
+    def _draw_tall(self, f, t):
+        cv = canvas()
+        x, y, w, h = cv.head_box
+        live = self.alive(t)
+        need = self.lh * (len(self.rows) - 1) + self.size
+        for k, s in enumerate(self.rows):
+            text_line(f, self, s, x, y + (h - need) / 2 + k * self.lh, size=self.size, color_=TEXT, weight="B", a=live,
+                      t=t, t0=self.cue.t)
+        lx, ly = x, y - 40
+        if self.spec.get("label"):
+            f.text(self.spec["label"], lx, ly, size=24, color=TEXT3, a=live)
+            lx += tw(self.spec["label"], "R", 24) + 6
+        if self.spec.get("label_accent"):
+            f.text(self.spec["label_accent"], lx, ly - 2, size=26, color=TEAL, w="B", a=live)
+        pr = self.spec.get("progress")
+        if pr:
+            self._progress(f, pr, x + w, ly + 10, 240, live)
+        if self.spec.get("foot"):
+            f.text(self.spec["foot"], x, cv.sub_top - 32, size=24, color=TEXT3, a=self.appear(t, self.cue.t)[0] * live, maxw=w)
+
+    def _progress(self, f, pr, right, y, width, a):
+        n = pr["total"]
+        gap = 8 if n <= 4 else 6
+        sw = int(round((width - gap * (n - 1)) / n))
+        x0 = right - (n * sw + (n - 1) * gap)
+        cur = pr.get("current", 0)
+        done = pr.get("done", max(0, cur - 1))
+        for i in range(n):
+            col = TEAL if i == cur - 1 else (STEP_DONE if i < max(done, cur - 1) else LINE)
+            f.rr(x0 + i * (sw + gap), y, sw, 6, r=3, fill=col, a=a)
+
     def draw(self, f, t):
+        if canvas().tall:
+            self._draw_tall(f, t)
+            return
         live = self.alive(t)
         a, _, _ = self.appear(t, self.cue.t, 0, self.size)
         a *= live
@@ -80,16 +138,7 @@ class Header(Part):
         f.rr(96, 142, 1728, 2, r=0, fill=LINE, a=live)
         pr = self.spec.get("progress")
         if pr:
-            n = pr["total"]
-            gap = 8 if n <= 4 else 6
-            sw = (360 if n <= 4 else 372) - gap * (n - 1)
-            sw = int(round(sw / n))
-            x0 = 1824 - (n * sw + (n - 1) * gap)
-            cur = pr.get("current", 0)
-            done = pr.get("done", max(0, cur - 1))
-            for i in range(n):
-                col = TEAL if i == cur - 1 else (STEP_DONE if i < max(done, cur - 1) else LINE)
-                f.rr(x0 + i * (sw + gap), 106, sw, 6, r=3, fill=col, a=live)
+            self._progress(f, pr, 1824, 106, 360 if pr["total"] <= 4 else 372, live)
         x = 1824
         acc = self.spec.get("label_accent")
         if acc:
@@ -189,7 +238,6 @@ class Title(Part):
             self.rows.append((ln["text"], size, weight, color(ln.get("color"), TEXT)))
         total = sum(int(s * 1.5) for _, s, _, _ in self.rows)
         if total > self.h + 0.5:
-            from ..engine import LayoutError
             raise LayoutError(f"題の行が枠に入りません（高さ {total}px ＞ {self.h:.0f}px）")
         self.top = self.y + (self.h - total) / 2
 
@@ -197,7 +245,7 @@ class Title(Part):
         y = self.top
         live = self.alive(t)
         for i, (s, size, weight, col) in enumerate(self.rows):
-            text_line(f, self, s, W / 2 if self.w == 1728 and self.x == 96 else self.x + self.w / 2, y + size * 0.2,
+            text_line(f, self, s, self.x + self.w / 2, y + size * 0.2,
                       size=size, color_=col, weight=weight, a=live, t=t, t0=self.item_start(i), anchor="c",
                       i=i if self.show_all or self.cues[i] is None else 0)
             y += int(size * 1.5)

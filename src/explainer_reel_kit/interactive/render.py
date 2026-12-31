@@ -29,7 +29,8 @@ from pathlib import Path
 from typing import Callable
 
 from . import engine
-from .engine import Frame, LayoutError, raster
+from .canvas import canvas_of_size
+from .engine import LayoutError, new_frame, raster
 from .scenes import SceneSet, default_scene, draw_credit, load_scenes
 from .subtitles import draw_subtitle, write_srt
 from .timeline import Timeline, load_pauses, load_timeline_doc
@@ -76,6 +77,7 @@ class Renderer:
         self.project = project
         engine.set_asset_roots(project.asset_roots)
         doc = load_timeline_doc(project.timeline)
+        self.canvas = engine.set_canvas(canvas_of_size(doc["width"], doc["height"]))   # 場面コードを読む前に決める
         ids = [s["id"] for s in doc["scenes"]]
         self.scenes: SceneSet = load_scenes(project.scenes_dir, ids, extra_asset_dirs=project.extra_asset_dirs)
         self.T = Timeline(doc, base_dir=Path(project.timeline).parent, pauses=load_pauses(project.pauses),
@@ -85,7 +87,8 @@ class Renderer:
         self.asset_dirs = list(engine.ASSET_DIRS)
 
     def activate(self) -> None:
-        """この描き手の静止画の置き場に戻す（2 つの描き手を並べて使うとき。sheet --against-scenes）。"""
+        """この描き手の画面の形と静止画の置き場に戻す（2 つの描き手を並べて使うとき。sheet --against-scenes）。"""
+        engine.set_canvas(self.canvas)
         if list(engine.ASSET_DIRS) != self.asset_dirs:
             engine.set_asset_dirs(self.asset_dirs)
         roots = [Path(d).resolve() for d in self.project.asset_roots]
@@ -94,8 +97,9 @@ class Renderer:
 
     def layers(self, frame: int) -> tuple[tuple, tuple]:
         """(場面の表示リスト, 字幕の表示リスト)。時刻はフレームの先頭（frame / fps 秒）。"""
+        engine.set_canvas(self.canvas)
         T = self.T
-        f = Frame()
+        f = new_frame()
         sc = T.scene_at(frame)
         t = frame / T.fps
         try:
@@ -133,8 +137,8 @@ def _movie_ts(value: int | None) -> list[str]:
     return ['-movie_timescale', str(value)] if value else []
 
 
-def encode_command(ffmpeg: str, out: Path, fps: int = engine.FPS, width: int = engine.W,
-                   height: int = engine.H, movie_timescale: int | None = None) -> list[str]:
+def encode_command(ffmpeg: str, out: Path, fps: int = engine.FPS, width: int = 1920,
+                   height: int = 1080, movie_timescale: int | None = None) -> list[str]:
     return [ffmpeg, *FF, '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{width}x{height}', '-r', str(fps),
             '-i', '-', '-vf', VF, '-r', str(fps), *X264, *_movie_ts(movie_timescale), str(out)]
 

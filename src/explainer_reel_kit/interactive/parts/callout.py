@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .. import motion as mo
+from ..canvas import canvas
 from ..engine import (AMBER, CHIP_FILL, CORAL, LINE, PANEL, PANEL2, PILL_FILL, TEAL, TEXT, TEXT2, Frame, LayoutError,
                       tw, with_alpha, wrap_text)
 from .base import COLOR, DIM, ITEM_CUE, KEEP, LINES, SHOW, SIZE, UNTIL, Part, as_lines, color
@@ -194,7 +195,7 @@ class Callout(Part):
 class Flow(Part):
     TYPE = "flow"
     TITLE = "流れ（札を矢印でつなぐ）"
-    DOC = "札（pill）・箱（box）・ただの文字（plain）を横に並べ、矢印でつなぐ。読み上げの順に出し、読んでいる札を示す"
+    DOC = "札（pill）・箱（box）・ただの文字（plain）を横に（縦長では縦に）並べ、矢印でつなぐ。読み上げの順に出し、読んでいる札を示す"
     SCHEMA = {
         "items": {"type": "array", "minItems": 1, "maxItems": 10, "items": {
             "type": "object", "additionalProperties": False, "required": ["text"],
@@ -215,9 +216,35 @@ class Flow(Part):
 
     @classmethod
     def natural_height(cls, spec):
+        if canvas().tall:   # 札を縦に積む
+            n = len(spec.get("items") or [1])
+            return n * cls._pill_h(spec) + (n - 1) * cls._tall_gap(spec)
         return spec.get("height", int(spec.get("size", 32) * 2.4))
 
+    @staticmethod
+    def _pill_h(spec) -> float:
+        return spec.get("height", int(spec.get("size", 38) * 2.2))
+
+    @staticmethod
+    def _tall_gap(spec) -> float:
+        return spec.get("gap", 52 if spec.get("arrows", True) else 20)
+
+    def _build_tall(self):
+        self.size = self.spec.get("size", 38)
+        ph = self._pill_h(self.spec)
+        self.gap = self._tall_gap(self.spec)
+        self.boxes = []
+        for i, it in enumerate(self.items):
+            self.check_fits(it["text"], self.size, "B", self.w - 44, "札の文字")
+            self.boxes.append((self.x, self.y + i * (ph + self.gap), self.w, ph))
+        bottom = self.boxes[-1][1] + ph
+        if bottom > self.y + self.h + 0.5:
+            raise LayoutError(f"{self.ctx.where}: 流れが枠に入りません（高さ {bottom - self.y:.0f} ＞ {self.h:.0f}）")
+
     def build(self):
+        if canvas().tall:
+            self._build_tall()
+            return
         self.size = self.spec.get("size", 32)
         arrows = self.spec.get("arrows", True)
         gap = self.spec.get("gap", 70 if arrows else 30)
@@ -249,9 +276,18 @@ class Flow(Part):
                 f.rr(x, y, w, h, r=12, fill=PANEL2, outline=LINE, ow=2, a=a)
             elif st == "box":
                 f.rr(x, y, w, h, r=16, fill=PANEL, outline=LINE, ow=2, a=a)
-            f.text(it["text"], x + (0 if st == "plain" else 22), y + (h - self.size) / 2 - 2, size=self.size, color=col,
-                   w="R" if st == "plain" else "B", a=a)
-            if arrows and i:
+            weight = "R" if st == "plain" else "B"
+            tall = canvas().tall
+            if tall:
+                f.text(it["text"], x + w / 2, y + (h - self.size) / 2 - 2, size=self.size, color=col, w=weight, a=a, anchor="c")
+            else:
+                f.text(it["text"], x + (0 if st == "plain" else 22), y + (h - self.size) / 2 - 2, size=self.size, color=col,
+                       w=weight, a=a)
+            if arrows and i and tall:
+                grow = mo.MOTIONS["underline"].progress(t, self.item_start(i), speed=self.speed)
+                cx = x + w / 2
+                f.path([(cx, y - self.gap + 8), (cx, y - 10)], color=TEAL, width=4, head=True, prog=grow, a=a)
+            elif arrows and i:
                 px = self.boxes[i - 1][0] + self.boxes[i - 1][2]
                 grow = mo.MOTIONS["underline"].progress(t, self.item_start(i), speed=self.speed)
                 f.path([(px + 14, y + h / 2), (x - 14, y + h / 2)], color=TEAL, width=4, head=True, prog=grow, a=a)

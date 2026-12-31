@@ -17,6 +17,7 @@ import hashlib
 from pathlib import Path
 
 from .. import motion as mo
+from ..canvas import canvas
 from ..engine import (AMBER, LINE, PANEL, PAPER, TEXT, TEXT2, Frame, LayoutError, asset_path, asset_size, tw,
                       with_alpha)
 from .base import COLOR, DIM, ITEM_CUE, KEEP, LINES, SHOW, Part, check_icon, color
@@ -127,6 +128,10 @@ class Image_(Part):
     ITEMS = "images"
     HEIGHT = 600
 
+    @classmethod
+    def natural_height(cls, spec):
+        return spec.get("height", 580 if canvas().tall else cls.HEIGHT)
+
     def build(self):
         n = len(self.items)
         gap = self.spec.get("gap", 24)
@@ -217,7 +222,8 @@ class Image_(Part):
             self._img(f, t, i, a)
             cell = self.cells[i]
             x, y, w, h, _, _ = self.places[i]
-            draw_label(f, self.labels[i], x + w, y + h + LABEL_GAP, a=a)   # 来歴ラベル（消せない）
+            below = cell[1] + cell[3] if canvas().tall and it.get("paper") else y + h   # 縦長は紙の面の余りが広いので、面の下に
+            draw_label(f, self.labels[i], x + w, below + LABEL_GAP, a=a)   # 来歴ラベル（消せない）
             if it.get("caption"):
                 f.text(it["caption"], cell[0], cell[1] + cell[3] + LABEL_ROW + 12, size=26, color=TEXT2, a=a,
                        maxw=cell[2])
@@ -265,6 +271,8 @@ class Image_(Part):
                 s = an["text"]
                 wd = tw(s, "B", 28) + 32
                 lx = cx + dx + (8 if dx >= 0 else -wd - 8) + m.params["parts"]["label"]["dx"] * (1 - p_lab)
+                if canvas().tall:   # 幅が狭いので、注記が画面の外へ出ないように寄せる
+                    lx = max(self.x, min(lx, self.x + self.w - wd))
                 f.rr(lx, cy + dy - 24, wd, 48, r=10, fill="#ffffffe0", outline=AMBER, ow=2, a=a * p_lab)
                 f.text(s, lx + 16, cy + dy - 14, size=28, color="#1c2b3a", w="B", a=a * p_lab)
 
@@ -272,7 +280,7 @@ class Image_(Part):
 class Compare(Part):
     TYPE = "compare"
     TITLE = "比較の左右"
-    DOC = ("左右 2 つの面に、題・本文・要点・結論（verdict）・画像を並べて比べる。既定は左右から滑り込む（見本帳 21 slidein）。"
+    DOC = ("左右（縦長では上下）2 つの面に、題・本文・要点・結論（verdict）・画像を並べて比べる。既定は左右から滑り込む（見本帳 21 slidein）。"
            "両方に画像があれば、見本帳 11 beforeafter（つまみが動いて 2 枚を見比べる）も使える")
     SIDE = {"type": "object", "additionalProperties": False,
             "properties": dict(ITEM_CUE, title={"type": "string"}, body=LINES,
@@ -290,12 +298,21 @@ class Compare(Part):
     DEFAULTS = {"motion": "slidein", "emphasis": "roomhighlight"}
     HEIGHT = 420
 
+    @classmethod
+    def natural_height(cls, spec):
+        return spec.get("height", 580 if canvas().tall else cls.HEIGHT)
+
     def build(self):
         sp = self.spec
         self._items([sp["left"], sp["right"]], ["left", "right"])
         gap = sp.get("gap", 48)
-        cw = (self.w - gap) / 2
-        self.boxes = [(self.x, self.y, cw, self.h), (self.x + cw + gap, self.y, cw, self.h)]
+        if canvas().tall:   # 上下に並べる（left が上）
+            gap = sp.get("gap", 28)
+            ch = (self.h - gap) / 2
+            self.boxes = [(self.x, self.y, self.w, ch), (self.x, self.y + ch + gap, self.w, ch)]
+        else:
+            cw = (self.w - gap) / 2
+            self.boxes = [(self.x, self.y, cw, self.h), (self.x + cw + gap, self.y, cw, self.h)]
         if self.enter is not None and self.enter.id == "beforeafter":
             if not (sp["left"].get("image") and sp["right"].get("image")):
                 raise LayoutError(f"{self.ctx.where}: beforeafter は左右の両方に image を書きます")

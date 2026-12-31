@@ -1,8 +1,9 @@
 """台本（storyboard）の読み込み・Markdown → JSON の変換・検証・区分。
 
-- スキーマ: パッケージのデータ ``data/schema/storyboard.schema.json``（kit-1.2.0）
-- 読める版: 1.0.0 / 1.1.0 / kit-1.0.0 / kit-1.1.0 / kit-1.2.0（1.0.0 / 1.1.0 は web / manual / generated の画像だけを使う台本。
-  ``kind: explainer`` は kit-1.1.0 から。``reel.render_mode``・字幕の別表記 ``subtitles``・固定尺の枠 ``slot_sec`` は kit-1.2.0 から）
+- スキーマ: パッケージのデータ ``data/schema/storyboard.schema.json``（kit-1.3.0）
+- 読める版: 1.0.0 / 1.1.0 / kit-1.0.0 / kit-1.1.0 / kit-1.2.0 / kit-1.3.0（1.0.0 / 1.1.0 は web / manual / generated の画像だけを使う台本。
+  ``kind: explainer`` は kit-1.1.0 から。``reel.render_mode``・字幕の別表記 ``subtitles``・固定尺の枠 ``slot_sec`` は kit-1.2.0 から。
+  縦長 ``reel.aspect: "9:16"`` は kit-1.3.0 から）
 - 社外秘の区分を読むのは :func:`confidentiality` だけ。ほかのモジュールはここで区分を読む
 """
 from __future__ import annotations
@@ -18,8 +19,8 @@ from typing import Any, Iterator, Mapping
 import yaml
 from jsonschema import Draft202012Validator
 
-SCHEMA_VERSION = "kit-1.2.0"  # 新しく書く台本の版
-SCHEMA_VERSIONS = ("1.0.0", "1.1.0", "kit-1.0.0", "kit-1.1.0", "kit-1.2.0")  # 読める版
+SCHEMA_VERSION = "kit-1.3.0"  # 新しく書く台本の版
+SCHEMA_VERSIONS = ("1.0.0", "1.1.0", "kit-1.0.0", "kit-1.1.0", "kit-1.2.0", "kit-1.3.0")  # 読める版
 KINDS = ("tool_intro", "work_manual", "explainer")  # 台本の種別（reel.kind）
 #: 版ごとに足した種別（それより前の版の台本では使えない）
 KIND_SINCE = {"explainer": "kit-1.1.0"}
@@ -32,6 +33,8 @@ FIELD_SINCE = {
 #: 映像の作り方（reel.render_mode）。省略は slides
 RENDER_MODES = ("slides", "interactive")
 DEFAULT_RENDER_MODE = "slides"
+#: 画面の形（reel.aspect）。省略は横長。縦長は interactive だけ（PowerPoint のスライドは横長のため）
+VERTICAL_ASPECT, VERTICAL_SINCE = "9:16", "kit-1.3.0"
 
 # 社外秘の区分（reel.confidentiality）
 CONFIDENTIAL = "confidential"
@@ -41,6 +44,7 @@ CONFIDENTIALITY_VALUES = (CONFIDENTIAL, GENERAL)
 RESERVED_SECTIONS = ("intro", "outro")
 RECOMMENDED_SCENES = (5, 8)
 EXPLAINER_SCENES = (5, 7)  # kind: explainer の推奨
+VERTICAL_SCENES = (2, 6)   # 縦長（aspect: "9:16"、約 30 秒）の推奨
 #: 種別の短い説明（erkit check の表示）
 KIND_LABELS = {"tool_intro": "ツールの紹介", "work_manual": "作業の手順", "explainer": "一般の解説"}
 
@@ -309,6 +313,12 @@ def _narration_nodes(doc: dict[str, Any]) -> Iterator[tuple[str, dict[str, Any]]
         yield "outro", doc["outro"]
 
 
+def is_vertical(doc: Any) -> bool:
+    """縦長（reel.aspect が 9:16）の台本か。"""
+    reel = doc.get("reel") if isinstance(doc, dict) else None
+    return isinstance(reel, dict) and reel.get("aspect") == VERTICAL_ASPECT
+
+
 def _version_before(version: Any, since: str) -> bool:
     """version（読める版）が since より前か。読めない版は False（スキーマのエラーに任せる）。"""
     return version in SCHEMA_VERSIONS and SCHEMA_VERSIONS.index(version) < SCHEMA_VERSIONS.index(since)
@@ -396,6 +406,15 @@ def validate_storyboard(doc: Any, base_dir: Path | None = None) -> Report:
                                   f"schema_version を {field_since} にしてください")
                 skip_render_mode_version = skip_render_mode_version or key == "render_mode"
 
+    # --- 縦長（aspect: "9:16"）
+    if reel.get("aspect") == VERTICAL_ASPECT:
+        if _version_before(version, VERTICAL_SINCE):
+            rep.errors.append(f"[version] reel: 縦長（aspect: \"{VERTICAL_ASPECT}\"）は {VERTICAL_SINCE} 以降の台本だけで使えます。"
+                              f"schema_version を {VERTICAL_SINCE} にしてください")
+        if reel.get("render_mode") != "interactive":
+            rep.errors.append(f"[aspect] reel: 縦長（aspect: \"{VERTICAL_ASPECT}\"）は render_mode: interactive だけで使えます"
+                              "（PowerPoint のスライドは横長のため）。reel に render_mode: interactive を書いてください")
+
     # --- 字幕の別表記の段落の番号
     for where, node in _narration_nodes(doc):
         subs = node.get("subtitles")
@@ -422,13 +441,15 @@ def validate_storyboard(doc: Any, base_dir: Path | None = None) -> Report:
     except Exception:  # 見込みの失敗で check を止めない
         pass
 
-    if version in ("1.1.0", "kit-1.0.0", "kit-1.1.0", "kit-1.2.0") and "confidentiality" not in reel:
+    if version in ("1.1.0", "kit-1.0.0", "kit-1.1.0", "kit-1.2.0", "kit-1.3.0") and "confidentiality" not in reel:
         rep.warnings.append("[confidentiality] reel.confidentiality が未記入です。未記入は confidential として扱います"
                             "（公開済みの情報・一般的な知識だけなら general と書く）")
 
     lo, hi = RECOMMENDED_SCENES
     if kind == "explainer":  # 解説の構成の決まり: 5〜7 シーン（docs/design/storyboard.md）
         lo, hi = EXPLAINER_SCENES
+    if reel.get("aspect") == VERTICAL_ASPECT:   # 縦長の短い動画（約 30 秒）
+        lo, hi = VERTICAL_SCENES
     if isinstance(scenes, list) and scenes and not (lo <= len(scenes) <= hi):
         rep.warnings.append(f"[scenes] シーン数 {len(scenes)}（推奨 {lo}〜{hi}）")
 
@@ -442,7 +463,7 @@ def validate_storyboard(doc: Any, base_dir: Path | None = None) -> Report:
             continue
         if any(path[: len(s)] == s for s in skip):
             continue
-        if skip_render_mode_version and path == ("reel", "schema_version") and err.validator == "const":
+        if skip_render_mode_version and path == ("reel", "schema_version") and err.validator in ("const", "enum"):
             continue  # render_mode の版は上の [version] で報告済み
         rep.errors.append(f"[schema] {_fmt_path(path)}: {err.message}")
 

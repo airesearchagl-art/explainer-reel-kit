@@ -25,7 +25,8 @@ from pathlib import Path
 from typing import Any
 
 from . import motion as mo
-from .engine import Frame, LayoutError
+from .canvas import canvas
+from .engine import Frame, LayoutError, new_frame
 
 SPEC_NAME = "scenes.yaml"
 SPEC_VERSION = 1
@@ -52,7 +53,7 @@ COMMON_PROPS = {
     "until": {"type": "object", "additionalProperties": False, "properties": copy.deepcopy(CUE_PROPS),
               "description": "この時刻で部品を消す（見本帳 26 fadethrough の out .09s）。同じ場所の中身を入れ替えるとき"},
     "box": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4,
-            "description": "置く範囲 [x, y, 幅, 高さ]（px、1920×1080 の画面。字幕帯 y 940 より上）。無ければ上から順に積む"},
+            "description": "置く範囲 [x, y, 幅, 高さ]（横長は 1920×1080 の px で、字幕帯 y 940 より上。縦長は 720×1280 の目盛りで、y 924 より上）。無ければ上から順に積む"},
 }
 
 
@@ -249,10 +250,7 @@ def _resolve_cue(T, sid: str, item: dict, where: str, default: float | None = No
 
 # ---------------------------------------------------------------- 場面を組み立てる
 
-CONTENT_TOP = 196      # 見出しの下（既定の場面と同じ）
-CONTENT_BOTTOM = 900   # 字幕帯（940）の少し上
-CONTENT_X, CONTENT_W = 96, 1728
-GAP = 40
+GAP = 40   # 部品の間。置き場（見出しの下から字幕の帯の少し上まで）は画面の形ごと（canvas の content_*）
 
 
 @dataclass
@@ -304,21 +302,22 @@ def compile_scene(T, sid: str, spec: dict, file_name: str = SPEC_NAME) -> Compil
         raise SpecError(f"{file_name}: 場面 {sid} は中間データにありません（場面: {list(T.by_id)}）")
     out = CompiledScene(sid)
     gap = spec.get("gap", GAP)
-    y = CONTENT_TOP
+    cv = canvas()
+    y = cv.content_top
     for i, ps in enumerate(spec["parts"]):
         cls = types[ps["type"]]
         where = f"{file_name} scenes.{sid}.parts[{i}]（{ps['type']}）"
         if "box" in ps:
             box = tuple(ps["box"])
-        elif cls.FIXED_BOX is not None:
-            box = cls.FIXED_BOX
+        elif cls.fixed_box() is not None:
+            box = cls.fixed_box()
         else:
             h = cls.natural_height(ps)
-            box = (CONTENT_X, y, CONTENT_W, h)
+            box = (cv.content_x, y, cv.content_w, h)
             y += h + gap
         bx, by, bw, bh = box
-        if by + bh > 940 + 0.5:
-            raise SpecError(f"{where}: 字幕帯（y 940 より下）にかかります（下端 {by + bh:.0f}px）。"
+        if by + bh > cv.sub_top + 0.5:
+            raise SpecError(f"{where}: 字幕帯（y {cv.sub_top} より下）にかかります（下端 {by + bh:.0f}px）。"
                             "部品を減らすか box で置き場を決める")
         out.parts.append(cls(ps, Ctx(T, sid, where, box)))
     return out
@@ -333,7 +332,7 @@ def dry_run(T, sc: CompiledScene) -> None:
         times |= {c.t + 1.0 / T.fps, end}
     for t in sorted(times):
         try:
-            sc.draw(Frame(), t)
+            sc.draw(new_frame(), t)
         except SpecError:
             raise
         except LayoutError as e:

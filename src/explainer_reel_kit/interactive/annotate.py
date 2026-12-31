@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from ..deck import recipes as rc
+from .canvas import canvas
 
 PLACEHOLDER_LABEL = "撮影前（仮）"   # deck.builder.PLACEHOLDER_LABEL と同じ
 DEFAULT_LABEL = "説明用再構成図"      # 来歴の分からない画像（台本から作っていない中間データ・scenes.yaml の静止画）
@@ -27,6 +28,12 @@ RASTER = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 # slides の画像枠（deck.builder.IMAGE_BOX: 12.333 × 5.1 インチ）の縦横比。拡大の範囲は slides と同じに切り出す
 DECK_FRAME_ASPECT = 12.333 / 5.1
 MORPH_SEC = 1.0
+
+
+def frame_aspect() -> float:
+    """拡大の範囲を切り出す縦横比（幅 / 高さ）。横長は slides の画像枠、縦長は縦長の画像の枠。"""
+    cv = canvas()
+    return cv.image_box[2] / cv.image_box[3] if cv.tall else DECK_FRAME_ASPECT
 
 
 def _sec(ms: float) -> float:
@@ -209,7 +216,7 @@ def scene_display(scene: Mapping[str, Any], *, start: float, scene_ms: int, imag
     view = FULL
     want_zoom, margin, _ = parse_zoom(params.get("zoom"))
     if want_zoom and size is not None and not sm.unresolved:
-        view, _why = compute_view(sm.annotations, size, DECK_FRAME_ASPECT, margin)
+        view, _why = compute_view(sm.annotations, size, frame_aspect(), margin)
     boxes = [a for a in sm.annotations if a.kind == "box"]
     per_mark = (is_per_mark(params.get("zoom")) and recipe == "highlight_box" and len(boxes) > 1
                 and size is not None and not sm.unresolved)
@@ -229,7 +236,7 @@ def scene_display(scene: Mapping[str, Any], *, start: float, scene_ms: int, imag
             targets = rc.box_targets(n, base_end, scene_ms, cue_ms if cue_ms and len(cue_ms) == n else None)
             _, morph, _ = split_timeline(n, scene_ms, targets)
             for k, a in enumerate(boxes):
-                v, _ = compute_view([a], size, DECK_FRAME_ASPECT, margin)
+                v, _ = compute_view([a], size, frame_aspect(), margin)
                 rec = {"kind": "box", "mark": a.mark, "status": a.status, "box": _box_rec(a.box), "view": _view_rec(v)}
                 if k == 0:
                     rec["at_sec"] = round(start + _sec(base_end + rc.GAP), 3)

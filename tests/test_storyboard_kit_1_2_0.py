@@ -52,14 +52,14 @@ def _errors(doc) -> list[str]:
 # ------------------------------------------------------------------ 版
 
 def test_versions():
-    assert sb.SCHEMA_VERSION == "kit-1.2.0"
-    assert sb.SCHEMA_VERSIONS == ("1.0.0", "1.1.0", "kit-1.0.0", "kit-1.1.0", "kit-1.2.0")
+    assert sb.SCHEMA_VERSION == "kit-1.3.0"
+    assert sb.SCHEMA_VERSIONS == ("1.0.0", "1.1.0", "kit-1.0.0", "kit-1.1.0", "kit-1.2.0", "kit-1.3.0")
     schema = sb.load_schema()
     assert schema["$defs"]["reel"]["properties"]["render_mode"]["enum"] == ["slides", "interactive"]
     assert "subtitles" in schema["$defs"]["scene"]["properties"] and "slot_sec" in schema["$defs"]["intro"]["properties"]
 
 
-@pytest.mark.parametrize("version", ["1.0.0", "1.1.0", "kit-1.0.0", "kit-1.1.0", "kit-1.2.0"])
+@pytest.mark.parametrize("version", ["1.0.0", "1.1.0", "kit-1.0.0", "kit-1.1.0", "kit-1.2.0", "kit-1.3.0"])
 def test_older_storyboards_without_the_new_fields_still_pass(version):
     doc = sb.markdown_to_storyboard(_md(version=version))
     if version == "1.0.0":

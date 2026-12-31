@@ -97,7 +97,7 @@ class Model3D(Part):
             raise SpecError(f'{self.ctx.where}: 3D の部品には {MISSING} が要ります。キットのフォルダで python -m pip install -e ".[model3d]"')
         if not glb.inside_name(self.spec["src"]):          # パスを開く前に、文字だけで見る
             raise SpecError(f"{self.ctx.where}: モデルは場面のフォルダの assets/ に置き、その中の名前を書いてください: {self.spec['src']}")
-        if self.x < 0 or self.y < 0 or self.x + self.w > engine.W or self.w < 160 or self.h < LABEL_ROW + 90:
+        if self.x < 0 or self.y < 0 or self.x + self.w > engine.canvas().w or self.w < 160 or self.h < LABEL_ROW + 90:
             raise SpecError(f"{self.ctx.where}: 枠は画面の中に、幅 160・高さ {LABEL_ROW + 90} 以上で置いてください（来歴ラベルまで見えるように）: {list(self.ctx.box)}")
         try:
             self.path = engine.asset_path(self.spec["src"])

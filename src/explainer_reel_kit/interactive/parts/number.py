@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from ..canvas import canvas
 from ..engine import LINE, PANEL, TEAL, TEAL_D, TEXT, TEXT2, TEXT3, LayoutError, tw
 from .base import COLOR, DIM, ITEM_CUE, KEEP, SHOW, Part, color
 
@@ -50,6 +51,9 @@ class Number(Part):
     @classmethod
     def natural_height(cls, spec):
         h = spec.get("height", 138)
+        n = len(spec.get("items") or [])
+        if canvas().tall and n:   # 縦に積む
+            h = h * n + spec.get("gap", 20) * (n - 1)
         if any(isinstance(i, dict) and "ratio" in i for i in spec.get("items") or []):
             h += 26 + 22 + 50
         return h
@@ -60,7 +64,11 @@ class Number(Part):
         cw = self.spec.get("card_width", (self.w - gap * (n - 1)) / n)
         ch = self.spec.get("height", 138)
         self.size = self.spec.get("size", 76)
-        self.boxes = [(self.x + i * (cw + gap), self.y, cw, ch) for i in range(n)]
+        if canvas().tall:
+            cw = self.spec.get("card_width", self.w)
+            self.boxes = [(self.x, self.y + i * (ch + gap), cw, ch) for i in range(n)]
+        else:
+            self.boxes = [(self.x + i * (cw + gap), self.y, cw, ch) for i in range(n)]
         for i, (it, (x, y, w, h)) in enumerate(zip(self.items, self.boxes)):
             need = tw(it["value"], "B", self.size) + (tw(it.get("unit", ""), "B", 36) + 8 if it.get("unit") else 0) + 60
             if need > w + 0.5:

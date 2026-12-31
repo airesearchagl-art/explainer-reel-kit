@@ -33,6 +33,12 @@ slides と共通に使い、**書き出しの段だけ**を差し替える。場
 
 誤りはどれも `InteractiveError`（`stage`・`exit_code`: 2＝台本・scenes.yaml・引数の誤り、1＝描けない・ffmpeg の失敗）。
 
+## 画面の形（`canvas.py`）
+
+横長（16:9）と縦長（9:16）の置き場の数は `canvas.py` の `LANDSCAPE`・`VERTICAL` にまとめてある。場面・部品・字幕は `canvas()` から取り、数を直書きしない。
+いまの形は `engine.set_canvas` で決める: 描き手 `Renderer` が中間データの `width`・`height` から決めて描くたびに戻し、`pipeline.py` の入口は台本の `reel.aspect` から決めて終わりに横長へ戻す。
+縦長は 720×1280 の目盛りで組み立て、表示リスト `engine.ScaledFrame` が 1.5 倍の px にして積む（`engine.new_frame()` がいまの形に合う方を返す）。配置の表は `docs/design/interactive.md` の「縦長」。
+
 ## 場面の指定と場面コードの置き場
 
 台本のフォルダの `scenes/<reel id>/`（無ければ、直下に `scenes.yaml` か `.py` がある `scenes/`）。
@@ -137,7 +143,7 @@ scenes:
 
 | 項目 | 内容 |
 |---|---|
-| `fps`・`width`・`height`・`total_frames` | 今は 30 fps・1920×1080 だけ |
+| `fps`・`width`・`height`・`total_frames` | 30 fps。1920×1080（横長）か 1080×1920（縦長） |
 | `scenes[]` | `id`・`title`・`start_frame`・`end_frame`（0 から切れ目なく total_frames まで）・`image`・`body`。台本のシーンは画面の決まり `heading`・`label`（来歴）・`placeholder`・`card`・`text`・`appear`・`view`・`annotations`（赤枠・矢印の位置と出す秒） |
 | `sentences[]` | `id`（`<場面 id>-<番号>`）・`scene`・`paragraph`・`spoken`（原稿。`T.at` はここから語を探す）・`reading`（合成入力）・`subtitle`・`start_sec`・`end_sec`・`timing` |
 | `cues[]` | 字幕。`sentence`・`text`・`start_frame`・`end_frame`（重ならない）・`lines`（2 行まで） |

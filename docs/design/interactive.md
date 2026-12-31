@@ -36,7 +36,7 @@
 
 - **キットは台本のフォルダの `scenes/` の下のコードだけを読み込んで実行します**（人から受け取ったコードを読み込む用途は想定しない）
 - 優先順位: その場面の Python の場面コード（`<場面 id>.py`・`index.py`）＞ `scenes.yaml` ＞ 既定の場面
-- **既定の場面**: 台本のシーンは slides と同じものを同じ順に出す。上から見出し（シーンの見出し）・画像（説明図の PNG・撮影画像。細い線は縮小の割合で太らせる）・画面テキスト（`on_screen_text`。`text_build` は 1 行ずつ）、画像の右下の外に**来歴ラベル**（`image.label` の `実キャプチャ`・`説明用再構成図` など）。来歴ラベルは**必ず出て、消す設定はありません**（撮影前の仮の枠は `撮影前（仮）`。文字だけのカード `recipe_params.card` は slides と同じく出さない）。字幕の帯（y 940 から）には重ねません
+- **既定の場面**: 台本のシーンは slides と同じものを同じ順に出す。上から見出し（シーンの見出し）・画像（説明図の PNG・撮影画像。細い線は縮小の割合で太らせる）・画面テキスト（`on_screen_text`。`text_build` は 1 行ずつ）、画像の右下の外に**来歴ラベル**（`image.label` の `実キャプチャ`・`説明用再構成図` など）。来歴ラベルは**必ず出て、消す設定はありません**（撮影前の仮の枠は `撮影前（仮）`。文字だけのカード `recipe_params.card` は slides と同じく出さない）。字幕の帯（y 940 から）には重ねません（縦長の配置は下の「縦長」）
   - 配置（1920×1080。slides の 13.333×7.5 インチを 1 インチ ＝ 144 px で当てる。本家の interactive と同じ値）:
 
     | 出すもの | interactive | slides |
@@ -52,6 +52,32 @@
 - 静止画: 場面コードのフォルダの `assets/` と、その親の `assets/`
 - 例: [samples/u-value/scenes/u-value/scenes.yaml](../../samples/u-value/scenes/u-value/scenes.yaml)
 
+## 縦長（aspect: "9:16"）
+
+台本に `aspect: "9:16"` と書くと、1080×1920 の縦長で作ります（`kit-1.3.0` から、interactive だけ）。SNS に出す約 30 秒の短い動画のためのものです。
+段・きっかけ・字幕・検証は横長と同じで、変わるのは配置だけです。横長の絵は変わりません。
+ひな形: [sns.storyboard.md](../../src/explainer_reel_kit/data/templates/sns.storyboard.md)。例: [window-condensation-sns](../../samples/window-condensation/window-condensation-sns.storyboard.md)。
+
+- **座標は 720×1280 の目盛り**で書きます。描くときに 1.5 倍の 1080×1920 にします（文字の大きさ・線の太さも 1.5 倍）。横長と同じ数の文字が、スマートフォンでも読める大きさになります
+- 配置（目盛り）。上から順に:
+
+    | 出すもの | 場所 |
+    |---|---|
+    | 空ける所（上） | y 76 まで |
+    | 見出し | 枠 (40, 116, 640, 164)。**2 行までに入る、いちばん大きい文字**（66〜36）。読点があればそこで折る。音を出さずに見ても伝わるように大きくする |
+    | 画像・部品 | 枠 (40, 304, 640, 580) |
+    | 来歴ラベル | 右端 680、画像の枠の下端から 8 |
+    | 字幕 | 帯 y 924〜1044。大きさ 36、1 行の幅 560（15 字ほど）、2 行まで |
+    | 声のクレジット | 字幕の帯のすぐ下（最後の場面） |
+    | 空ける所（下） | y 1044 から下の約 2 割。声のクレジットのほかは何も置かない |
+
+- 上下の空ける所は、投稿のアプリがボタンや説明を重ねる所です。範囲は投稿先・アプリの版・端末で変わるので、**投稿の前に、実際の画面で人が確かめます**（キットは確かめません）
+- 画像の無い場面（intro・outro）は、題を大きく出し、その下に文。outro に画像があれば、上に文、下に画像
+- `cards`・`number`・`flow`・`compare` は**縦に積みます**（`cards` は `columns` を書けば横にも並ぶ）。`table` は列の幅の合計が枠を超えると、描く前に止まります
+- `box` の下端は y 924 まで。Python の場面コードも同じ目盛りで、画面の大きさは `canvas()`（`w`・`h`・`image_box`・`sub_top` など）で分かります。見出しは `draw_heading`、来歴は `draw_label`（どちらも `interactive.scenes`）
+- `f.fn` の図（場面固有の絵・`model3d`）は、720×1280 の細かさで描いてから広げるので、少し甘くなります
+- .pptx は横長のまま作ります（場面の時刻の正本。縦長の映像には出ません）
+
 ## scenes.yaml
 
 形の正本は [scenes.schema.json](../../src/explainer_reel_kit/data/schema/scenes.schema.json)（`interactive/spec.py` の `json_schema()` から作る。部品を変えたら `python -m explainer_reel_kit.interactive schema`、同じか確かめるのは `schema --check`）。
@@ -65,7 +91,7 @@ scenes:
       - type: header
         title: しくみをつかむ
       - type: cards
-        box: [96, 250, 1728, 220]      # [x, y, 幅, 高さ]（1920×1080。字幕の帯 y 940 より上）
+        box: [96, 250, 1728, 220]      # [x, y, 幅, 高さ]（横長は 1920×1080。字幕の帯 y 940 より上）
         items:
           - {title: ① 暖かい空気, body: 水蒸気を含む, sentence: 1}
           - {title: ② 窓で冷える, body: 空気が冷やされる, sentence: 3}
@@ -109,9 +135,9 @@ scenes:
 | `table` | 表の行・列の強調（**行・列は見出しの文字で指す**） | `columns`・`widths`・`rows`・`highlights`・`theme` | `stagger`・`roomhighlight` |
 | `number` | 数値の強調（大きな数字・単位・説明、割合の帯） | `items`（`value`・`unit`・`caption`・`ratio`） | `counter` |
 | `image` | 画像を並べる・重ねて切り替える、注釈（枠・丸・注目点・引き出し線）。画像ごとに来歴ラベルを右下の外に必ず出す（下の注） | `images`（`src`・`label` など）・`annotations` | `clipreveal`・`roomhighlight` |
-| `compare` | 左右の比較（題・本文・要点・結論・画像） | `left`・`right` | `slidein`・`roomhighlight` |
+| `compare` | 左右（縦長では上下）の比較（題・本文・要点・結論・画像） | `left`・`right` | `slidein`・`roomhighlight` |
 | `callout` | 要点の囲み・帯・札・面、同じ場所で入れ替わる文、語句のマーカー | `text` か `texts`・`style`・`mark` | `stagger`・`switch: fadethrough` |
-| `flow` | 札・箱・文字を横に並べて矢印でつなぐ | `items`・`arrows` | `stagger`・`roomhighlight` |
+| `flow` | 札・箱・文字を横に（縦長では縦に）並べて矢印でつなぐ | `items`・`arrows` | `stagger`・`roomhighlight` |
 | `model3d` | SketchUp などの GLB の建物。断面でひらく（`cut`）・階ごとに持ち上げる（`lift`）・組み上がる順に見せる（`assemble`）。来歴ラベルを必ず出す。任意の依存 `.[model3d]` | `src`・`moves`・`labels` | — |
 
 **画像の来歴ラベル（`image`・`compare` の画像）**: 画像ごとに右下の外へ必ず出し、消す項目はありません。

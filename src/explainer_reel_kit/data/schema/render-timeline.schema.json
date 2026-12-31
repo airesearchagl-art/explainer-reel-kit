@@ -6,11 +6,15 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "fps", "width", "height", "total_frames", "scenes", "sentences", "cues"],
+  "oneOf": [
+    { "properties": { "width": { "const": 1920 }, "height": { "const": 1080 } } },
+    { "properties": { "width": { "const": 1080 }, "height": { "const": 1920 } } }
+  ],
   "properties": {
     "format": { "const": "explainer-reel/render-timeline@1" },
     "fps": { "const": 30, "description": "今は 30 fps だけ" },
-    "width": { "const": 1920, "description": "今は 1920×1080 だけ" },
-    "height": { "const": 1080 },
+    "width": { "enum": [1920, 1080], "description": "1920×1080（横長 16:9）か 1080×1920（縦長 9:16）" },
+    "height": { "enum": [1080, 1920] },
     "total_frames": { "type": "integer", "minimum": 1 },
     "source": {
       "type": "object",

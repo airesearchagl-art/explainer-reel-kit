@@ -37,6 +37,19 @@ if ($LASTEXITCODE -eq 0) { Invoke-Item "$env:USERPROFILE\ExplainerReelKit\output
 
 出力先は `--output-root`、環境変数 `ERKIT_OUTPUT_ROOT`、`config\kit.yaml` の `output_root` の順で変えられます。
 
+## 縦長（SNS 版）を作る
+
+台本に `aspect: "9:16"` と `render_mode: interactive`（版は `kit-1.3.0`）を書くと、1080×1920 の縦長になります。作り方は横長の interactive と同じです。
+
+```powershell
+erkit make samples\window-condensation\window-condensation-sns.storyboard.md
+```
+
+- ひな形は `src\explainer_reel_kit\data\templates\sns.storyboard.md`（問い → 変化 → 答え → 使い方 → 本編への案内、約 30 秒）
+- 音を出さずに見る人のために、見出しが大きく出ます。**見出しだけを順に読んで話が通るか**を確かめます
+- 投稿する前に、投稿先の実際の画面で、ボタンや説明が文字に重ならないかを見ます
+- 配置と部品の並び方は [interactive.md](../design/interactive.md) の「縦長」
+
 ## PowerPoint を使わずに MP4 まで作る（interactive）
 
 AivisSpeech を起動しておきます。PowerPoint は要りません（開いていても使いません）。

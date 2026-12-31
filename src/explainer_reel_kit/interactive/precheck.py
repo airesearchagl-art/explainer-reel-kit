@@ -15,8 +15,9 @@ from pathlib import Path
 
 from . import engine
 from . import spec as specmod
+from .canvas import canvas
 from .convert import _scene_card
-from .engine import FPS, H, W
+from .engine import FPS
 from .scenes import load_scenes
 from .timeline import DEFAULT_WEIGHTS, FORMAT, Timeline, char_weight
 
@@ -52,7 +53,8 @@ def provisional_timeline(doc: dict, ids: list[str], texts: dict[str, str], weigh
         scenes.append({"id": sid, "title": _scene_card(doc, sid)["title"],
                        "start_frame": int(round(start * FPS)), "end_frame": int(round(t * FPS))})
     total = scenes[-1]["end_frame"] if scenes else 1
-    return {"format": FORMAT, "fps": FPS, "width": W, "height": H,
+    width, height = canvas().px
+    return {"format": FORMAT, "fps": FPS, "width": width, "height": height,
             "total_frames": total, "scenes": scenes, "sentences": sents, "cues": [],
             "source": {"kind": "storyboard", "timing": "provisional"}}
 
