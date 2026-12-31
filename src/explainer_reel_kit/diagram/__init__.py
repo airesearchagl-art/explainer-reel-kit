@@ -25,8 +25,6 @@ from .. import storyboard as sb
 WIDTH, HEIGHT = 2420, 1000
 LABEL = "説明用再構成図"
 RESULT_NAME = "diagram-result.json"
-ALLOWED_SCHEMES = ("file:", "data:", "about:", "blob:")
-DEFAULT_TIMEOUT_MS = 15000
 SETTLE_MS = 100
 
 # 描いた後に、data-mark の要素と、図の大きさを集める
@@ -178,62 +176,44 @@ def _draw_one(browser, sc: dict[str, Any], base: Path, out_root: Path, log) -> d
     for stale in (dest, mpath):  # 前回の画像・位置を残さない（今回の HTML と食い違うため）
         if stale.exists():
             stale.unlink()
-    blocked: list[str] = []
-
-    def guard(route) -> None:
-        url = route.request.url
-        if url.startswith(ALLOWED_SCHEMES):
-            route.continue_()
-        else:
-            blocked.append(url)
-            route.abort("blockedbyclient")
-
-    ctx = browser.new_context(viewport={"width": WIDTH, "height": HEIGHT}, device_scale_factor=1,
-                              locale="ja-JP", offline=True, service_workers="block")
     try:
-        ctx.route("**/*", guard)
-        page = ctx.new_page()
-        page.set_default_timeout(DEFAULT_TIMEOUT_MS)
-        page.on("websocket", lambda ws: blocked.append(ws.url))
-        page.goto(src.as_uri(), wait_until="load")
-        page.evaluate("() => document.fonts ? document.fonts.ready.then(() => true) : true")
-        page.wait_for_timeout(SETTLE_MS)
-        if blocked:
-            raise _Blocked(blocked)
-        got = page.evaluate(COLLECT_JS)
-        sw, sh = got["scroll"]
-        if sw > WIDTH + 1 or sh > HEIGHT + 1:
-            notes.append(f"図が画像の枠（{WIDTH}×{HEIGHT}）より大きく（{sw}×{sh}）、はみ出した部分は写りません")
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        page.screenshot(path=str(dest), full_page=False, animations="disabled", caret="hide")
-        if blocked:  # 描いている間に読もうとしたもの
-            raise _Blocked(blocked)
-        measured, name_errors = measure(got["marks"])
-        ok_marks, mark_errors = mk.to_image(measured, (0.0, 0.0), 1, WIDTH, HEIGHT)
-        problems = name_errors + mark_errors
-        missing = [n for n in mk.storyboard_mark_refs(sc) if n not in ok_marks]
-        problems += [f"台本の recipe_params が参照する mark「{n}」が HTML にありません（data-mark=\"{n}\" を付ける）"
-                     for n in missing if n not in measured]
-        mk.write(mpath, mk.build_doc(sc["id"], "generated", dest, (WIDTH, HEIGHT), ok_marks))
-        rec.update({"path": str(dest), "width": WIDTH, "height": HEIGHT, "label": LABEL,
-                    "marks_path": str(mpath), "marks": sorted(ok_marks)})
-        if problems:
-            rec["status"] = "failed"
-            rec["error"] = "注釈位置（marks）を記録できません: " + " / ".join(problems)
-    except _Blocked as e:
+        with br.offline_page(browser, WIDTH, HEIGHT) as (page, blocked):
+            page.goto(src.as_uri(), wait_until="load")
+            page.evaluate("() => document.fonts ? document.fonts.ready.then(() => true) : true")
+            page.wait_for_timeout(SETTLE_MS)
+            if blocked:
+                raise br.BlockedURLs(blocked)
+            got = page.evaluate(COLLECT_JS)
+            sw, sh = got["scroll"]
+            if sw > WIDTH + 1 or sh > HEIGHT + 1:
+                notes.append(f"図が画像の枠（{WIDTH}×{HEIGHT}）より大きく（{sw}×{sh}）、はみ出した部分は写りません")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=str(dest), full_page=False, animations="disabled", caret="hide")
+            if blocked:  # 描いている間に読もうとしたもの
+                raise br.BlockedURLs(blocked)
+            measured, name_errors = measure(got["marks"])
+            ok_marks, mark_errors = mk.to_image(measured, (0.0, 0.0), 1, WIDTH, HEIGHT)
+            problems = name_errors + mark_errors
+            missing = [n for n in mk.storyboard_mark_refs(sc) if n not in ok_marks]
+            problems += [f"台本の recipe_params が参照する mark「{n}」が HTML にありません（data-mark=\"{n}\" を付ける）"
+                         for n in missing if n not in measured]
+            mk.write(mpath, mk.build_doc(sc["id"], "generated", dest, (WIDTH, HEIGHT), ok_marks))
+            rec.update({"path": str(dest), "width": WIDTH, "height": HEIGHT, "label": LABEL,
+                        "marks_path": str(mpath), "marks": sorted(ok_marks)})
+            if problems:
+                rec["status"] = "failed"
+                rec["error"] = "注釈位置（marks）を記録できません: " + " / ".join(problems)
+    except br.BlockedURLs as e:
         for p in (dest, mpath):
             if p.exists():
                 p.unlink()
         rec["status"] = "failed"
-        rec["error"] = "外の URL を読もうとしたため止めました（説明図は HTML の中だけで描く）: " + ", ".join(e.urls[:5]) \
-            + (f" ほか {len(e.urls) - 5} 件" if len(e.urls) > 5 else "")
+        rec["error"] = e.message("説明図")
         rec["blocked"] = e.urls
     except Exception as e:  # シーン単位で記録して続行
         rec["status"] = "failed"
         s = str(e)
         rec["error"] = f"{type(e).__name__}: {s.splitlines()[0] if s else ''}"
-    finally:
-        ctx.close()
     rec["elapsed_sec"] = round(time.perf_counter() - t0, 2)
     if notes:
         rec["notes"] = notes
@@ -244,9 +224,3 @@ def _draw_one(browser, sc: dict[str, Any], base: Path, out_root: Path, log) -> d
     for n in notes:
         log(f"WARN {sc['id']}: {n}")
     return rec
-
-
-class _Blocked(Exception):
-    def __init__(self, urls: list[str]):
-        super().__init__("blocked")
-        self.urls = list(dict.fromkeys(urls))

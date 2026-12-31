@@ -78,6 +78,7 @@ Claude Code なら、プラグインを入れると `/explainer-reel-kit:explain
 | 台本の検証・JSON への変換 | `erkit check`・`erkit convert`（[仕様](docs/design/storyboard.md)） |
 | 説明図（HTML → PNG ＋ 注釈位置） | `erkit diagram`（[書き方](docs/design/diagram.md)） |
 | Web 画面の撮影・操作の記録 | `erkit capture`・`erkit record`（[書き方](docs/design/capture-web.md)） |
+| 問いの絵（サムネイルと投稿の絵を、1 つの HTML から横長・4:5・縦長で） | `erkit still`（[書き方](docs/design/still.md)） |
 | ナレーション（AivisSpeech）・作った後の読みの確かめ（文ごとの表と試聴ページ） | `erkit voice list`・`erkit voice synth`・`erkit voice kana`・`erkit voice review`（[仕様](docs/design/narration.md)） |
 | スライド（アニメーション付きの .pptx） | `erkit deck`（[仕様](docs/design/recipes.md)） |
 | 通し生成（撮影 → 説明図 → ナレーション → スライド → 書き出し → 音声の合成。音量そろえ） | `erkit make`（[仕様](docs/design/make.md)。書き出しは Windows ＋ PowerPoint） |

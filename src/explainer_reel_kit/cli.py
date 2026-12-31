@@ -1,6 +1,6 @@
 """``erkit`` コマンドの入口。
 
-終了コード: 0 成功 / 1 台本が不合格・読めない、撮影・説明図で失敗したシーンがある / 2 引数の誤り・台本や操作定義の不備で始められない・
+終了コード: 0 成功 / 1 台本が不合格・読めない、撮影・説明図・問いの絵で失敗したものがある / 2 引数の誤り・台本や操作定義の不備で始められない・
 まだ実装していないサブコマンド / 130 人が Ctrl+C で止めた。
 """
 from __future__ import annotations
@@ -13,6 +13,7 @@ from typing import Sequence
 from . import __version__
 from . import storyboard as sb
 from . import doctor
+from . import still
 from .interrupt import EXIT_INTERRUPTED, MESSAGE, exit_interrupted, from_interrupt
 from .deck import cli as deck_cli
 from .llm import cli as llm_cli
@@ -44,6 +45,7 @@ def _build_parser() -> argparse.ArgumentParser:
     narration_cli.register(sub)
     make_cli.register(sub)
     doctor.register(sub)
+    still.register(sub)
     llm_cli.register(sub)
     _add_media_parsers(sub)
 

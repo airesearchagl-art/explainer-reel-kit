@@ -221,6 +221,15 @@ erkit make samples\u-value\u-value.storyboard.md --from export
 slides では、Windows 以外では .pptx まで作って止まり（終了コード 0）、書き出しの手順を表示します。Windows で同じ出力フォルダを使い、`--from export` で続けます。
 PowerPoint を使わずに MP4 まで作るなら、`--render-mode interactive` で作り直します（上の節）。
 
+## サムネイル・投稿の絵
+
+動画を公開するときの絵は、動画の 1 コマではなく「問いの絵」として別に描きます。区分が `general` の題材だけです（書き方は [still.md](../design/still.md)）。
+
+```powershell
+erkit still samples\window-condensation\window-condensation.points.yaml --out output\window-condensation --overview output\window-condensation\check-still.png
+if ($LASTEXITCODE -eq 0) { Invoke-Item output\window-condensation\check-still.png }
+```
+
 ## AI に任せること
 
 - `erkit make` の表示と `run.json` を読み、失敗した段の原因と、続きから作るコマンドを人に示す
