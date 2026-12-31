@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 import yaml
@@ -50,6 +51,40 @@ def no_browser(monkeypatch):
     def boom():
         raise AssertionError("ブラウザを起動した")
     monkeypatch.setattr(still.br, "sync_playwright", boom)
+
+
+# ---------------------------------------------------------------- 来歴の表示が読めるか
+
+def _contrast(a, b) -> float:
+    """文字と背景の明暗の比（WCAG の式）。色は 0〜255 の RGB。"""
+    def lum(c):
+        v = [x / 255 / 12.92 if x / 255 <= 0.03928 else ((x / 255 + 0.055) / 1.055) ** 2.4 for x in c[:3]]
+        return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def test_label_band_is_readable_on_any_picture():
+    """白い絵の上でも、来歴の文字と帯の明暗の比が 7 以上（薄くする opacity は使わない）。"""
+    css = re.search(r"\n\.label \{(.*?)\}", CSS, re.S).group(1)
+    r, g, b, a = (float(v) for v in re.search(r"background: rgba\((.*?)\)", css).group(1).split(","))
+    band = [c * a + 255 * (1 - a) for c in (r, g, b)]
+    assert "color: #ffffff" in css and "opacity" not in css
+    assert _contrast((255, 255, 255), band) >= 7
+
+
+def test_label_is_readable_in_the_real_pictures(tmp_path, browser_opts):
+    """見本を実際に描き、3 つの形とも、来歴の表示の場所で文字と帯の明暗の比が 7 以上。"""
+    still.run_still(SAMPLE, tmp_path, scale=1, log=_quiet, **browser_opts)
+    pictures = {im.size: im.convert("RGB") for im in (Image.open(p) for p in sorted(tmp_path.glob("*.png")))}
+    # 帯の内側（右下から 26・16px、縦長は左から 60・下から 268px。帯の高さは約 49px、9 字で約 284px）
+    boxes = {(1920, 1080): (1640, 1022, 1888, 1060), (1080, 1350): (800, 1292, 1048, 1330),
+             (1080, 1920): (66, 1610, 314, 1648)}
+    assert set(pictures) == set(boxes)
+    for size, box in boxes.items():
+        px = sorted(pictures[size].crop(box).getdata(), key=sum)
+        band, text = px[len(px) // 2], px[-20]   # 字の画より帯の面が広いので、真ん中の明るさが帯
+        assert _contrast(text, band) >= 7, (size, text, band)
 
 
 # ---------------------------------------------------------------- 要点シート
@@ -106,6 +141,18 @@ def test_confidential_storyboard_of_the_same_subject_is_refused(tmp_path, no_bro
     with pytest.raises(still.StillError, match="manual.storyboard.json の区分が general ではない"):
         still.run_still(p, log=_quiet)
     assert not (tmp_path / "output").exists()
+
+
+@pytest.mark.parametrize("points_id,reel_id,stops", [("t", "t-sns", True), ("t-sns", "t", True), ("t", "t2", False),
+                                                      ("t", "other-t", False)])
+def test_confidential_storyboard_with_a_suffix_is_refused(tmp_path, points_id, reel_id, stops):
+    """本編 t と SNS 版 t-sns は同じ題材。どちらかが社外秘なら、問いの絵を書き出さない。"""
+    write_storyboard(tmp_path / "a.storyboard.json", [{"id": "s01"}], reel_id=reel_id, confidentiality="confidential")
+    if stops:
+        with pytest.raises(still.StillError, match="a.storyboard.json の区分が general ではない"):
+            still.check_public(_points(id=points_id), tmp_path)
+    else:
+        still.check_public(_points(id=points_id), tmp_path)
 
 
 def test_other_storyboards_do_not_matter_but_unreadable_ones_stop(tmp_path):

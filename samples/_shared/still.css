@@ -55,6 +55,9 @@ html[data-shape="vertical"] .question { top: 170px; }      /* 上は、アプリ
 html[data-shape="portrait"] .brand { bottom: 78px; }
 html[data-shape="vertical"] .brand { bottom: 330px; }      /* 下は、アプリのボタンが重なることがあるので空ける */
 
-/* 来歴の表示 */
-.label { position: absolute; right: 26px; bottom: 16px; font-size: 24px; font-weight: 400; opacity: .75; }
-html[data-shape="vertical"] .label { right: auto; left: var(--edge); bottom: 284px; }
+/* 来歴の表示。必ず読めるように、暗い帯を敷く（明るい絵の上でも、文字との明暗の比が 7 以上）。薄くしない・帯を外さない */
+.label {
+  position: absolute; right: 26px; bottom: 16px; padding: 4px 16px 6px; border-radius: 8px;
+  background: rgba(7, 21, 42, .84); color: #ffffff; font-size: 28px; line-height: 1.4; font-weight: 400; white-space: nowrap;
+}
+html[data-shape="vertical"] .label { right: auto; left: var(--edge); bottom: 268px; }

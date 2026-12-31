@@ -78,6 +78,7 @@ stills:
 - キットが `<html>` に `data-shape="wide"`（`portrait`・`vertical`）を付けます。形ごとの違いは CSS で書きます: `html[data-shape="vertical"] .art { top: 420px; }`
 - 画面の大きさは wide 1920×1080、portrait 1080×1350、vertical 1080×1920（CSS px）。画像はその 2 倍で書き出します
 - 絵は部品に分けて描きます（SVG、または部品ごとの画像）。1 枚に固めた画像は、縦長に並べ直せません
+- 来歴の表示（`label`）は、明るい絵の上でも読めるように暗い帯に載せます（共通の CSS の `.label`）。薄くしたり、帯を外したりしません
 - 縦長は、上と下を空けます（共通の CSS では、問いを上から 170px、名前を下から 330px）。アプリの表示が重なることがあるためで、重なる範囲はアプリごとに違います。投稿の前に実際の画面で確かめます
 - 共通の CSS は [samples/_shared/still.css](../../samples/_shared/still.css)。キットの外に置くときは、CSS を写して参照を直します
 
@@ -109,3 +110,4 @@ erkit still samples/window-condensation/window-condensation.points.yaml --shape 
 1. 下の段の大きさでも、問いと名前が読めるか
 2. 絵の大事な所が、文字や幕に隠れていないか
 3. 答えが見えていないか
+4. 来歴の表示（「説明用のイメージ」など）が、3 つの形とも読めるか
