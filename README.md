@@ -48,7 +48,7 @@ erkit make samples\u-value\u-value.storyboard.md --serve samples\u-value\app --r
 ```
 
 書き方は [説明図と撮影](docs/guide/05-visuals.md) の「コード描画の場面」、出力は [書き出し](docs/guide/07-export.md)。
-詰まったら [よくある失敗](docs/guide/troubleshooting.md) を見てください。
+詰まったら [よくある失敗](docs/guide/troubleshooting.md) を見てください。版ごとに変わったことは [更新の説明](CHANGELOG.md) にあります。
 
 ## 自分の題材で作る（AI と対話する）
 

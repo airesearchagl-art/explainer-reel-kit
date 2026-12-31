@@ -124,7 +124,7 @@ scenes:
 
 #### 3D の建物（`model3d`）
 
-`interactive/model3d/` に、GLB の読み込み（`glb`）・階と種類の決め方（`rules`）・切り口（`cut`）・描画（`view`、ModernGL）を分けて置きます。部品は `parts/model3d.py`。ModernGL・NumPy は使うときだけ読み込み、無ければ入れ方を添えて描く前に止まります。
+0.6.0 から。`interactive/model3d/` に、GLB の読み込み（`glb`）・階と種類の決め方（`rules`）・切り口（`cut`）・描画（`view`、ModernGL）を分けて置きます。部品は `parts/model3d.py`。ModernGL・NumPy は使うときだけ読み込み、無ければ入れ方を添えて描く前に止まります。
 
 | 点 | 決まり |
 |---|---|
