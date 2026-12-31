@@ -33,6 +33,7 @@ from .capture import ACTIONS_SCHEMA, DEFAULT_SCALE, DEFAULT_VIEWPORT, URL_SCHEME
 from .serve import rebase_local, serve_dir
 
 BINDING = "__erkitRecord"
+SETTLE_SEC = 3.0      # 記録を締める前に、まだ届いていない知らせを待つ時間の上限（ふつうは 0.1 秒もかからない）
 UNSTABLE_CLASS = re.compile(r"(^|[-_])[a-z0-9]*\d[a-z0-9]*$|^(css|sc|jsx|emotion|svelte)-|__\w+--|^_[A-Za-z0-9]{5,}$", re.I)
 
 # ページに入れる記録用スクリプト。候補セレクタと、その候補が今のページで何個に当たるかを返す。
@@ -168,6 +169,10 @@ RECORDER_JS = r"""
   }, true);
 })();
 """ % {"binding": BINDING}
+
+# 記録の知らせと同じ道で印を送り、受け取られたら true になる
+SETTLE_JS = "() => window.%(binding)s ? window.%(binding)s({type: 'settle'}).then(() => true) : true" % {"binding": BINDING}
+UNSETTLED = "最後の操作が届いたかを確かめられませんでした。できたファイルのシーンの数が、F8 を押した回数と同じかを確かめてください"
 
 
 # ---------------------------------------------------------------- 変換（記録イベント → 操作定義）
@@ -341,7 +346,7 @@ class Recorder:
         self.log = log
 
     def _on(self, source, ev):
-        if not isinstance(ev, dict):
+        if not isinstance(ev, dict) or ev.get("type") == "settle":   # settle は、ここまで届いた印（下の settle）
             return
         self.events.append(ev)
         t = ev.get("type")
@@ -359,6 +364,25 @@ class Recorder:
     def attach(self, context) -> None:
         context.expose_binding(BINDING, self._on)
         context.add_init_script(RECORDER_JS)
+
+    def settle(self, context, timeout: float = SETTLE_SEC) -> bool:
+        """ページが送って、まだ届いていない知らせ（最後の F8 など）を受け取り切る。上限までに確かめられなければ False。
+
+        知らせは送った順に届くので、ページから印を送り、その印が届くまで待てば、前の知らせもすべて届いている。
+        確かめられないタブがあっても、残りのタブには聞く（上限は全体で timeout）。"""
+        t_end = time.monotonic() + timeout
+        ok = True
+        for page in list(context.pages):
+            for frame in list(page.frames):
+                left = t_end - time.monotonic()
+                if left <= 0:
+                    return False
+                try:
+                    frame.wait_for_function(SETTLE_JS, timeout=left * 1000)
+                except Exception:      # 待つ間に閉じたページ・枠は、もう送ってこない。止まったままのページは上限で打ち切る
+                    if not page.is_closed() and not frame.is_detached():
+                        ok = False
+        return ok
 
 
 def record(url: str, reel_id: str, out: Path, *, start: int = 1, viewport: dict[str, int] | None = None,
@@ -402,6 +426,9 @@ def record(url: str, reel_id: str, out: Path, *, start: int = 1, viewport: dict[
                         page.wait_for_timeout(250)
                     except Exception:
                         break
+            unsettled = [] if rec.settle(ctx) else [UNSETTLED]
+            for w in unsettled:      # シーンが 1 つも無くて止まるときにも出るよう、ここで出す
+                log(f"WARN {w}")
             data, warnings = events_to_actions(rec.events, reel_id, start=start, viewport=vp)
             problems: list[str] = []
             if verify:
@@ -415,14 +442,14 @@ def record(url: str, reel_id: str, out: Path, *, start: int = 1, viewport: dict[
         finally:
             br.close(browser)
     out.parent.mkdir(parents=True, exist_ok=True)
-    text = dump_actions(data, asked_url, warnings + [f"再生の確かめ: {p}" for p in problems])
+    text = dump_actions(data, asked_url, unsettled + warnings + [f"再生の確かめ: {p}" for p in problems])
     with out.open("x", encoding="utf-8", newline="\n") as f:   # 既存のファイルは上書きしない
         f.write(text)
     for w in warnings:
         log(f"WARN {w}")
     log(f"[record] {out}（シーン {len(data['scenes'])} 件、mark "
         f"{sum(len(s.get('marks') or {}) for s in data['scenes'].values())} 件）")
-    return {"path": str(out), "data": data, "warnings": warnings, "problems": problems, "events": rec.events}
+    return {"path": str(out), "data": data, "warnings": unsettled + warnings, "problems": problems, "events": rec.events}
 
 
 def parse_viewport(text: str | None) -> dict[str, int] | None:

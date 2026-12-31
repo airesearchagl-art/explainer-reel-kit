@@ -6,6 +6,8 @@ import functools
 import http.server
 import json
 import threading
+import time
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -278,3 +280,92 @@ def test_record_with_serve(tmp_path, site_dir, browser_opts):
                     **browser_opts)
     assert res["problems"] == [] and "meter" in res["data"]["scenes"]["s01"]["marks"]
     assert "# 記録した URL: http://localhost:8000/index.html" in out.read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------- 記録を締める前に、届いていない知らせを待つ
+
+def _fake_context(closed=False, wait=None):
+    frame = SimpleNamespace(wait_for_function=wait, is_detached=lambda: False)
+    return SimpleNamespace(pages=[SimpleNamespace(frames=[frame], is_closed=lambda: closed)])
+
+
+def test_settle_mark_is_not_recorded():
+    rec = rc.Recorder(log=lambda *_: None)
+    rec._on(None, {"type": "settle"})
+    rec._on(None, {"type": "shot", "scrollY": 0})
+    assert [e["type"] for e in rec.events] == ["shot"]
+
+
+def test_settle_has_a_limit():
+    """届いたかを確かめられなければ、上限で打ち切って False。ページが閉じていれば、もう届かないので待たない。"""
+    asked = []
+
+    def never(js, timeout):
+        asked.append(timeout)
+        raise TimeoutError
+
+    rec = rc.Recorder(log=lambda *_: None)
+    assert rec.settle(_fake_context(wait=never), timeout=0.5) is False and 0 < asked[0] <= 500
+    assert rec.settle(_fake_context(closed=True, wait=never)) is True
+    assert rec.settle(_fake_context(wait=never), timeout=0) is False and len(asked) == 2   # 時間が無ければ聞かない
+    assert rec.settle(SimpleNamespace(pages=[])) is True
+
+
+def test_settle_asks_the_other_tabs_after_a_broken_one():
+    """1 枚目のタブがすぐエラーを返しても、残りのタブには聞く。上限は全体で 1 つ。"""
+    asked = []
+
+    def tab(name, error=None):
+        def wait(js, timeout):
+            asked.append((name, timeout))
+            if error:
+                raise error
+        return _fake_context(wait=wait).pages[0]
+
+    rec = rc.Recorder(log=lambda *_: None)
+    assert rec.settle(SimpleNamespace(pages=[tab("a", RuntimeError("crashed")), tab("b"), tab("c")]), timeout=2) is False
+    assert [n for n, _ in asked] == ["a", "b", "c"] and 2000 >= asked[0][1] >= asked[1][1] >= asked[2][1] > 0
+
+
+F8 = "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'F8', bubbles: true}))"
+
+
+def test_last_scenes_are_not_lost(tmp_path, site, browser_opts):
+    """記録を終えるのとほぼ同時に押した F8 も、続けて押した分もすべて残る。"""
+    def drive(page):      # 押すのは、drive が終わるのと同時（知らせはまだ届いていない）
+        page.evaluate("() => { setTimeout(() => { for (let i = 0; i < 30; i++) " + F8 + " }, 0) }")
+
+    res = rc.record(site, "x", tmp_path / "many.yaml", headed=False, drive=drive, verify=False, log=lambda *_: None, **browser_opts)
+    assert list(res["data"]["scenes"]) == [f"s{i:02d}" for i in range(1, 31)]
+
+
+def test_closing_the_window_right_after_f8_keeps_the_scene(tmp_path, site, browser_opts, monkeypatch):
+    """人の操作と同じ待ち方（drive なし）で、F8 の直後にウィンドウを閉じる。"""
+    seen = {}
+    attach = rc.Recorder.attach
+    monkeypatch.setattr(rc.Recorder, "attach", lambda self, ctx: (attach(self, ctx), seen.update(ctx=ctx))[0])
+
+    def log(text):
+        if "操作してください" in text:
+            page = seen["ctx"].pages[0]
+            page.keyboard.press("F8")
+            page.close()
+
+    res = rc.record(site, "x", tmp_path / "closed.yaml", headed=False, verify=False, max_minutes=0.5, log=log, **browser_opts)
+    assert list(res["data"]["scenes"]) == ["s01"]
+
+
+def test_frozen_page_does_not_hang_the_recorder(tmp_path, site, browser_opts):
+    """ページが固まっていても、上限で打ち切って、届いた分を書き、注意を出す。"""
+    logs = []
+
+    def drive(page):
+        page.keyboard.press("F8")
+        page.wait_for_timeout(300)
+        page.evaluate("() => { setTimeout(() => { const t = Date.now(); while (Date.now() - t < 9000); }, 0) }")
+
+    t0 = time.monotonic()
+    res = rc.record(site, "x", tmp_path / "frozen.yaml", headed=False, drive=drive, verify=False, log=logs.append, **browser_opts)
+    assert list(res["data"]["scenes"]) == ["s01"] and logs.count(f"WARN {rc.UNSETTLED}") == 1
+    assert res["warnings"] == [rc.UNSETTLED] and f"# 警告: {rc.UNSETTLED}\n" in (tmp_path / "frozen.yaml").read_text(encoding="utf-8")
+    assert time.monotonic() - t0 < 30
