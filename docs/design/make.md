@@ -27,11 +27,12 @@ erkit doctor [--config 設定] [--engine-url URL] [--channel msedge] [--skip-bro
 ```text
 erkit make <台本> [--serve 撮影するページのフォルダ] [--label 一言] [--dry-run] [--from 段] [--offline]
            [--allow-placeholders] [--no-capture] [--assets-root 画像のフォルダ] [--out-dir 出力フォルダ]
-           [--render-mode slides|interactive] [--reuse-run 前の出力フォルダ] [--force]
+           [--render-mode slides|interactive] [--reuse-run 前の出力フォルダ] [--silent] [--force]
 ```
 
 - `--render-mode`: 映像の作り方。`--render-mode` ＞ 台本の `reel.render_mode` ＞ `slides`（[interactive.md](interactive.md)）
 - `--reuse-run`: 前の出力フォルダの `work/narration` の WAV を使い回し、変わった段落だけ合成する（前の出力フォルダは読むだけ。[narration.md](narration.md) の「作り直しの決まり」）
+- `--silent`: 音なしで作る（下の「音なし」）
 
 例: `erkit make examples/hello-kit.storyboard.md --serve examples/hello-page`
 
@@ -48,6 +49,19 @@ erkit make <台本> [--serve 撮影するページのフォルダ] [--label 一�
 | `clips` | 動画クリップ（台本と同じフォルダの `clips/<reel id>.yaml`）を、書き出した無音 MP4 の、そのシーンの区間の画像の枠の中だけに重ねる → `work/<output_name>.clips.mp4`・`work/clips.json`（[clips.md](clips.md)） | 定義が無い・slides で Windows 以外 |
 | `mux` | ナレーションを重ねて `<output_name>.mp4`（`clips` ができていれば、動画を重ねた映像に）。ナレーションのトラックを -16 LUFS・true peak -1.5 dBTP 以下にそろえる（下の節）。slides は Morph の変形で動画が少し長くなるずれも補正する | slides で Windows 以外 |
 | `verify` | interactive だけ。出来上がった MP4 を検証し `checks/検証結果.md` に残す（要確認でも止めない） | — |
+
+### 音なし（--silent・台本の silent: true）
+
+音声合成エンジンを使わずに MP4 まで作ります。AivisSpeech の無い環境でも作れます。ナレーションの文は、字幕と場面の長さにだけ使います。
+
+- 音なしになるのは、`--silent` か、台本の `silent: true` があるときだけ。**声ありの指定でエンジンにつながらないときは、今までどおり止まる**（自動で音なしには切り替えない）
+- 文の長さ: 1 字 0.155 秒（`erkit check` の尺の見込みと同じ。1 分割は短くても 0.8 秒）＋場面の前後の余白 0.8 秒。もっと長く見せたい場面は `slot_sec` で秒を決める（枠いっぱいに文の時間を伸び縮みさせる。1 字 0.1 秒より速くなる枠は止める）
+- `--engine`・`--engine-url`・`--speaker`・`--dictionary`・`--reuse-run` とは一緒に指定できない。`--engine silent` や設定の `voice.engine: silent` も使えない（気づかずに全部の動画が無音になるのを防ぐ）
+- 声ありと音なしの WAV は、互いに使い回さない。`--from` で続きから作るときは、前回と同じ（声あり／音なし）でなければ止める
+- MP4 には無音の音声トラックが入る。`run.json` は `silent.value: true`、`engine`・`speaker`・`credit` は `null`。スライドに声のクレジットは出ない
+- 台本に `voice` があっても `--silent` は使える（声を入れる前の試し描き）。始めと終わりの表示に「音声: なし」と出る
+
+声ありで作ったのにナレーションのトラックが無音だったときは、`run.json` の `warnings` と画面に注意を出します。
 
 ### 出力
 

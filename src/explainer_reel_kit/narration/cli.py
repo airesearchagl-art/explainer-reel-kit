@@ -180,6 +180,8 @@ def _narration_for(args, cfg: kit_config.KitConfig) -> tuple[NarrationInput, dic
         raise InputError(f"ファイルがありません: {path}")
     if _is_storyboard(path):
         doc = _load_storyboard(path)
+        if sb.is_silent(doc):
+            raise InputError("この台本は音なし（silent: true）です。声は合成しません（erkit make が音なしで作ります）")
         try:
             data = storyboard_to_narration_input(doc, default_speaker=cfg.voice_speaker,
                                                  default_engine=cfg.voice_engine)

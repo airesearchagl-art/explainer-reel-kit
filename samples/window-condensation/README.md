@@ -43,4 +43,4 @@ erkit make samples/window-condensation/window-condensation.storyboard.md
 erkit make samples/window-condensation/window-condensation-sns.storyboard.md
 ```
 
-PowerPoint もブラウザも要りません（AivisSpeech と ffmpeg は要る）。配置の決まりは [docs/design/interactive.md](../../docs/design/interactive.md) の「縦長」。
+PowerPoint もブラウザも要りません（AivisSpeech と ffmpeg は要る。`--silent` を付けると音なしになり、AivisSpeech も要らない）。配置の決まりは [docs/design/interactive.md](../../docs/design/interactive.md) の「縦長」。

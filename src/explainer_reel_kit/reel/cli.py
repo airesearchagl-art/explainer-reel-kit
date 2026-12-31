@@ -49,6 +49,8 @@ def configure(p: argparse.ArgumentParser) -> argparse.ArgumentParser:
     c.add_argument("--channel", help="ブラウザ（msedge / chrome）。既定は Playwright の Chromium")
     c.add_argument("--executable", help="ブラウザの実行ファイルのパス")
     v = p.add_argument_group("ナレーション")
+    v.add_argument("--silent", action="store_true",
+                   help="音なしで作る（音声合成エンジンを使わない。ナレーションの文は字幕と場面の長さにだけ使う）。台本の silent: true と同じ")
     v.add_argument("--engine", help="音声合成エンジン（既定: 台本・設定・aivisspeech）")
     v.add_argument("--engine-url", help="エンジンの URL（既定: 設定、無ければ http://127.0.0.1:10101）")
     v.add_argument("--speaker", type=int, help="声（style id）。台本・設定より優先する")
@@ -145,7 +147,8 @@ def options_from_args(args) -> MakeOptions:
         url_map=url_map, channel=args.channel, executable=args.executable, engine=args.engine,
         engine_url=args.engine_url, speaker=args.speaker, dictionaries=args.dictionary,
         allow_placeholders=args.allow_placeholders, no_capture=args.no_capture, from_stage=args.from_stage, dry_run=args.dry_run,
-        offline=args.offline, force=args.force, reuse_run=args.reuse_run, render_mode=args.render_mode)
+        offline=args.offline, force=args.force, reuse_run=args.reuse_run, render_mode=args.render_mode,
+        silent=args.silent)
 
 
 def run(args, *, hooks: Hooks | None = None, platform: str | None = None) -> int:

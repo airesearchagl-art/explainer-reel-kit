@@ -17,6 +17,8 @@ from typing import Any, Callable, Protocol, runtime_checkable
 from ..errors import InputError
 
 DEFAULT_ENGINE = "aivisspeech"
+#: 音なし（narration.silent）の記録の名前。エンジンとしては選べない（reel.silent・--silent だけ）
+SILENT_ENGINE = "silent"
 ENTRY_POINT_GROUP = "explainer_reel_kit.tts"
 
 
@@ -90,6 +92,9 @@ def default_url(name: str) -> str | None:
 
 def get_engine(name: str | None, url: str | None = None, **kwargs: Any) -> TTSEngine:
     name = name or DEFAULT_ENGINE
+    if name == SILENT_ENGINE:   # 設定や --engine の書き方で、声が入るはずの動画が無音になるのを防ぐ
+        raise InputError(f"音声合成エンジンに '{SILENT_ENGINE}' は選べません。音なしの動画は、台本に silent: true と書くか、"
+                         "erkit make に --silent を付けて作ります")
     engines = available_engines()
     if name not in engines:
         raise InputError(f"音声合成エンジン '{name}' はありません（使えるもの: {', '.join(sorted(engines))}）")
