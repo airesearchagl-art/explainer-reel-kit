@@ -249,6 +249,10 @@ PowerPoint を使わずに MP4 まで作るなら、`--render-mode interactive` 
 
 動画を公開するときの絵は、動画の 1 コマではなく「問いの絵」として別に描きます。区分が `general` の題材だけです（書き方は [still.md](../design/still.md)）。
 
+1. **描く前に**、実物の大きさ・前後・光・重さを書き出します（[絵の確認](../design/reality.md)）。あり得ない絵は、描いた後に見るだけでは残ります
+2. 描いて、確認画像を見ます。描いた担当とは別の人か、別の会話の AI にも見てもらいます
+3. 仕上げは `--strict` を付けます。確認の記録がそろっていなければ、描かずに止まります
+
 ```powershell
 erkit still samples\window-condensation\window-condensation.points.yaml --out output\window-condensation --overview output\window-condensation\check-still.png
 if ($LASTEXITCODE -eq 0) { Invoke-Item output\window-condensation\check-still.png }
