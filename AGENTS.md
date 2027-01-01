@@ -70,6 +70,7 @@
 | `erkit doctor` | 要るものがそろっているか（社内で認められた AI の許可リストの中身と形も表示） |
 | `erkit check samples/u-value/u-value.storyboard.md` | 台本の検証と区分の表示（`--strict` で警告も不合格） |
 | `erkit diagram samples/u-value/u-value.storyboard.md --out output/u-value --overlay output/u-value/check-diagram.png` | 説明図の HTML を PNG と注釈位置に |
+| `erkit still samples/window-condensation/window-condensation.points.yaml --out output/window-condensation --overview output/window-condensation/check-still.png` | 問いの絵（サムネイル・投稿の絵）を 3 つの形で書き出す（区分が `general` の題材だけ。[書き方](docs/design/still.md)） |
 | `erkit capture samples/u-value/u-value.storyboard.md --check` | 操作定義と台本の突き合わせだけ（ブラウザ不要） |
 | `erkit capture samples/u-value/u-value.storyboard.md --serve samples/u-value/app --out output/u-value --overlay output/u-value/check-capture.png` | Web 画面の撮影 |
 | `erkit voice kana samples/u-value/u-value.storyboard.md` | ナレーションの読みの確認（AivisSpeech が要る） |

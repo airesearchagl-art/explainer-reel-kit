@@ -56,3 +56,13 @@ jobs:
       - run: python -m pytest -q -rs   # skip の理由も記録に出す
         env:
           ERKIT_REQUIRE_BROWSER: "1"   # CI ではブラウザのテストを skip にしない（起動できなければ失敗）
+      # 見本の「問いの絵」を、PR を見る人が目で確かめられるように残す
+      - name: 見本の問いの絵
+        if: runner.os == 'Linux' && matrix.python == '3.12'
+        run: erkit still samples/window-condensation/window-condensation.points.yaml --out still-sample --overview still-sample/overview.png
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux' && matrix.python == '3.12'
+        with:
+          name: still-sample
+          path: still-sample
+          retention-days: 14

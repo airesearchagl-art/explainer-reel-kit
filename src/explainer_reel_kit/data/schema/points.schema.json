@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/airesearchagl-art/explainer-reel-kit/blob/main/src/explainer_reel_kit/data/schema/points.schema.json",
+  "title": "explainer-reel-kit 要点シート",
+  "description": "1 つの題材の名前・一言・問い・答え。問いの絵（erkit still）が読む（docs/design/still.md）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "id", "confidentiality", "name", "question", "answer", "stills"],
+  "properties": {
+    "format": {"const": "explainer-reel-kit/points@1"},
+    "id": {"$ref": "#/$defs/slug", "description": "題材の id。台本の reel.id と同じにする"},
+    "confidentiality": {"enum": ["general", "confidential"], "description": "general のときだけ問いの絵を書き出す"},
+    "name": {"$ref": "#/$defs/line", "description": "ツールや題材の名前"},
+    "tagline": {"$ref": "#/$defs/line", "description": "何をするものかの一言"},
+    "question": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["still"],
+      "properties": {
+        "video": {"$ref": "#/$defs/line", "description": "動画の始まりの問い（動画の中で答える）"},
+        "still": {
+          "type": "array", "minItems": 1, "maxItems": 4, "items": {"$ref": "#/$defs/line"},
+          "description": "問いの絵に出す問い。1 項目が 1 行"
+        }
+      }
+    },
+    "answer": {"$ref": "#/$defs/line", "description": "答えの一言。問いの絵には出せない"},
+    "stills": {
+      "type": "object", "minProperties": 1,
+      "propertyNames": {"$ref": "#/$defs/slug"},
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["src"],
+        "properties": {
+          "src": {"type": "string", "minLength": 1, "description": "絵の HTML（要点シートからの相対パス。同じフォルダの下）"},
+          "label": {"$ref": "#/$defs/line", "description": "絵の来歴の表示。省略は「説明用のイメージ」"},
+          "shapes": {
+            "type": "array", "minItems": 1, "uniqueItems": true,
+            "items": {"enum": ["wide", "portrait", "vertical"]},
+            "description": "書き出す形。省略は 3 つとも"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "slug": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$", "maxLength": 64},
+    "line": {"type": "string", "pattern": "^[^\\s\\r\\n]([^\\r\\n]*[^\\s\\r\\n])?$", "maxLength": 80}
+  }
+}

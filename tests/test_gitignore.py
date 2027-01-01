@@ -33,6 +33,7 @@ def test_example_config_is_tracked():
 
 
 @pytest.mark.parametrize("path", ["output/x.mp4", "a/assets/s01.png", "a/assets/s01.marks.json", "x.pptx",
-                                  "capture-web-result.json", "diagram-result.json"])
+                                  "capture-web-result.json", "diagram-result.json", "still-result.json",
+                                  "reels/x/output/x_question_wide.png"])
 def test_outputs_are_ignored(path):
     assert _ignored(path)
