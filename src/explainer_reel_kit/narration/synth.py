@@ -26,7 +26,7 @@ from jsonschema import Draft202012Validator
 
 from ..interrupt import hold_interrupt
 from .errors import EngineError, InputError, OutputError, OverwriteRefusedError
-from .tts import DEFAULT_ENGINE, SILENT_ENGINE, TTSEngine
+from .tts import DEFAULT_ENGINE, SILENT_ENGINE, VIDS_ENGINE, TTSEngine
 from .textproc import DEFAULT_MAX_CHARS, PronunciationDictionary, split_chunk_sentences, split_paragraph_chunks
 from .wavutil import WavInfo, concat, engine_wav_info, read_info
 
@@ -90,6 +90,8 @@ def load_input(path: str | Path, schema_path: str | Path | None = None) -> Narra
 
 
 def parse_input(data: Any, schema_path: str | Path | None = None) -> NarrationInput:
+    if isinstance(data, dict) and data.get("engine") == VIDS_ENGINE:
+        raise InputError(f"声の方法 {VIDS_ENGINE} は、台本（.storyboard.md / .json）から作ります（区分と取り込んだ音を確かめるため）")
     schema = _load_schema(schema_path)
 
     errors = sorted(Draft202012Validator(schema).iter_errors(data), key=lambda e: list(e.path))
@@ -210,6 +212,9 @@ def _load_previous(path: Path, log: Callable[[str], None], *, silent: bool = Fal
         log(f"warning: 既存の {path.name} を読めないため、過去の記録なしとして扱います: {cause}")
         return {}, None
     if version != DURATIONS_VERSION:
+        return {}, version
+    if data.get("engine") == VIDS_ENGINE:   # 分割の見分けは、どの方法で作ったかを含まない。Google Vids の音は毎回作り直す
+        log(f"note: {path} は Google Vids の声で作った記録のため、使い回しません")
         return {}, version
     if (data.get("engine") == SILENT_ENGINE) != silent:
         log(f"note: {path} は{'声あり' if silent else '音なし'}で作った記録のため、使い回しません")

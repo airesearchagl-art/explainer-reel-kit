@@ -80,6 +80,7 @@ Claude Code なら、プラグインを入れると `/explainer-reel-kit:explain
 | Web 画面の撮影・操作の記録 | `erkit capture`・`erkit record`（[書き方](docs/design/capture-web.md)） |
 | 問いの絵（サムネイルと投稿の絵を、1 つの HTML から横長・4:5・縦長で） | `erkit still`（[書き方](docs/design/still.md)） |
 | ナレーション（AivisSpeech）・作った後の読みの確かめ（文ごとの表と試聴ページ） | `erkit voice list`・`erkit voice synth`・`erkit voice kana`・`erkit voice review`（[仕様](docs/design/narration.md)） |
+| 関西弁風の声（Google Vids で人が作った音を取り込む。区分が `general` の台本だけ） | `erkit voice vids-export`・`erkit voice vids-import`（[手順](docs/guide/kansai-voice.md)） |
 | スライド（アニメーション付きの .pptx） | `erkit deck`（[仕様](docs/design/recipes.md)） |
 | 通し生成（撮影 → 説明図 → ナレーション → スライド → 書き出し → 音声の合成。音量そろえ） | `erkit make`（[仕様](docs/design/make.md)。書き出しは Windows ＋ PowerPoint） |
 | PowerPoint を使わない書き出し（コード描画・字幕の焼き込みと SRT・検証。変わった段落だけの再合成） | `erkit make` の `--render-mode interactive`・`--reuse-run`（[仕様](docs/design/interactive.md)） |
@@ -87,7 +88,7 @@ Claude Code なら、プラグインを入れると `/explainer-reel-kit:explain
 
 しないこと:
 
-- 動画の公開（動画サイトへのアップロード）や、外部のサービスとの連携
+- 動画の公開（動画サイトへのアップロード）や、外部のサービスとの連携（Google Vids の声も、原稿を貼る・動画を書き出すのは人。画面の自動の操作はしません）
 - クラウドの AI の呼び出し（台本づくりの対話は、利用者の AI が受け持ちます。API キーは要りません）
 - ffmpeg・AivisSpeech・PowerPoint・声のモデルの同梱や自動の導入（同梱しているのは、コード描画の書体 Noto Sans JP だけ）
 

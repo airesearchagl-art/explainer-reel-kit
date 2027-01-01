@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..config import DEFAULT_SPEAKER
+from ..storyboard import VIDS_ENGINE
 
 NARRATION_INPUT_VERSION = 1
 
@@ -33,6 +34,7 @@ def resolve_speaker(value: Any, default: int = DEFAULT_SPEAKER) -> int:
     raise AdapterError(
         f"reel.voice.speaker '{value}' は声の名前のため変換できません。"
         "`erkit voice list` で style id（整数）を確認して指定してください"
+        "（Google Vids の声なら、reel.voice.engine に google-vids と書きます）"
     )
 
 
@@ -42,15 +44,24 @@ def slide_ids(doc: dict[str, Any]) -> list[str]:
 
 
 def storyboard_to_narration_input(doc: dict[str, Any], *, default_speaker: int = DEFAULT_SPEAKER,
-                                  default_engine: str | None = None) -> dict[str, Any]:
+                                  default_engine: str | None = None, engine: str | None = None) -> dict[str, Any]:
+    """engine: 引数（--engine）で選んだ方法。台本の声と速さは台本に書いた方法のものなので、Google Vids と
+    ほかのエンジンをまたいで替えるときは使わない（声の書き方が違う）。
+
+    Google Vids の声の名前・速さは narration.vids.resolve_settings が決める（ここの speaker は台本の値のまま）。
+    """
     voice = doc["reel"].get("voice") or {}
+    written = voice.get("engine") or default_engine
+    if engine and (engine == VIDS_ENGINE) != (written == VIDS_ENGINE):
+        voice = {k: v for k, v in voice.items() if k not in ("engine", "speaker", "speed")}
+    vids = (engine or written) == VIDS_ENGINE
     out: dict[str, Any] = {
         "version": NARRATION_INPUT_VERSION,
-        "speaker": resolve_speaker(voice.get("speaker"), default_speaker),
+        "speaker": voice.get("speaker") if vids else resolve_speaker(voice.get("speaker"), default_speaker),
     }
-    engine = voice.get("engine") or default_engine
-    if engine:
-        out["engine"] = engine
+    chosen = VIDS_ENGINE if vids else voice.get("engine") or default_engine
+    if chosen and not (chosen == VIDS_ENGINE and not vids):
+        out["engine"] = chosen
     for key in ("speed", "volume"):
         if key in voice:
             out[key] = voice[key]

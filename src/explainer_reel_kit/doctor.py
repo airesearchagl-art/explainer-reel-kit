@@ -208,8 +208,12 @@ def check_engine(engine_name: str | None, url: str | None, speaker: int, *, tran
                  timeout: float = 5.0) -> tuple[CheckResult, CheckResult]:
     """(エンジンへの接続, 既定の声)。"""
     from .narration.errors import NarrationError
-    from .narration.tts import get_engine
+    from .narration.tts import VIDS_ENGINE, get_engine
 
+    if engine_name == VIDS_ENGINE:
+        why = "Google Vids で人が作った音を取り込んで使う（つなぐ先は無い。erkit voice vids-export から始める）"
+        return (CheckResult("engine", "音声合成エンジン", SKIP, f"{VIDS_ENGINE}: {why}"),
+                CheckResult("voice", "既定の声", SKIP, "台本の voice.speaker か、設定の voice.google_vids.speaker で選ぶ"))
     kwargs: dict[str, Any] = {"timeout_sec": timeout}
     if transport is not None:
         kwargs["transport"] = transport

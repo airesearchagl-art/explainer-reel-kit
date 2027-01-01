@@ -48,6 +48,11 @@ erkit make reels\glass-choice\glass-choice.storyboard.md --silent
 いつも音なしの動画は、台本に `silent: true`（版は `kit-1.3.0`）と書いておきます。文は字幕に出て、場面の長さは字数で決まります。
 くわしくは [make.md](../design/make.md) の「音なし」。
 
+## 関西弁風の声で作る
+
+台本の `voice.engine` を `google-vids` にし、先に Google Vids で作った声を取り込みます。取り込んだ後は、いつもと同じ `erkit make` です。
+手順は [kansai-voice.md](kansai-voice.md)。
+
 ## 縦長（SNS 版）を作る
 
 台本に `aspect: "9:16"` と `render_mode: interactive`（版は `kit-1.3.0`）を書くと、1080×1920 の縦長になります。作り方は横長の interactive と同じです。

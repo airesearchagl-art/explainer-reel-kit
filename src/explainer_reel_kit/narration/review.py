@@ -141,6 +141,14 @@ def narration_dir_of(run: Path) -> Path:
     raise InputError(f"{DURATIONS_FILENAME} が見つかりません（erkit make の出力フォルダか、erkit voice synth の出力先を指定する）: {run}")
 
 
+def engine_name_of(run: Path) -> str | None:
+    """この出力のナレーションを作った、声の方法の名前（durations.json の engine）。"""
+    try:
+        return json.loads((narration_dir_of(run) / DURATIONS_FILENAME).read_text(encoding="utf-8")).get("engine")
+    except (OSError, ValueError, AttributeError):
+        return None   # 読めない記録は、表を作る所で理由を付けて止まる
+
+
 def build_rows(doc: dict, narration_dir: Path, dictionary: PronunciationDictionary, client: TTSEngine | None,
                *, speaker: int | None, transcriber: Transcriber | None = None,
                log: Callable[[str], None] = lambda m: None) -> tuple[list[Row], dict[str, Any]]:

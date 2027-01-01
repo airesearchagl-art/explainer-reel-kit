@@ -14,6 +14,7 @@ from pathlib import Path
 from .. import config as kit_config
 from ..interactive import RENDER_MODES
 from ..interrupt import EXIT_INTERRUPTED, MESSAGE, exit_interrupted
+from ..narration.cli import speaker_arg
 from .make import ALL_STAGES, STAGE_TITLES, STAGES, Hooks, MakeError, MakeInterrupted, MakeOptions, make
 
 HELP = "台本から MP4 までを通しで作る（撮影 → 説明図 → ナレーション → スライド → 書き出し → 音声の合成）"
@@ -51,9 +52,12 @@ def configure(p: argparse.ArgumentParser) -> argparse.ArgumentParser:
     v = p.add_argument_group("ナレーション")
     v.add_argument("--silent", action="store_true",
                    help="音なしで作る（音声合成エンジンを使わない。ナレーションの文は字幕と場面の長さにだけ使う）。台本の silent: true と同じ")
-    v.add_argument("--engine", help="音声合成エンジン（既定: 台本・設定・aivisspeech）")
+    v.add_argument("--engine", help="声の方法（aivisspeech / google-vids。既定: 台本・設定・aivisspeech）")
     v.add_argument("--engine-url", help="エンジンの URL（既定: 設定、無ければ http://127.0.0.1:10101）")
-    v.add_argument("--speaker", type=int, help="声（style id）。台本・設定より優先する")
+    v.add_argument("--speaker", type=speaker_arg,
+                   help="声（AivisSpeech は style id の数字、google-vids は Kori などの名前）。台本・設定より優先する")
+    v.add_argument("--vids-dir", type=Path, metavar="フォルダ",
+                   help="Google Vids の声を取り込んだフォルダ（既定: <出力先のルート>/vids/<台本の id>/<声>）")
     v.add_argument("--dictionary", action="append", default=None, metavar="名前|パス", help="読み辞書（既定: 設定の voice.dictionaries）")
     p.set_defaults(func=run)
     return p
@@ -148,7 +152,7 @@ def options_from_args(args) -> MakeOptions:
         engine_url=args.engine_url, speaker=args.speaker, dictionaries=args.dictionary,
         allow_placeholders=args.allow_placeholders, no_capture=args.no_capture, from_stage=args.from_stage, dry_run=args.dry_run,
         offline=args.offline, force=args.force, reuse_run=args.reuse_run, render_mode=args.render_mode,
-        silent=args.silent)
+        silent=args.silent, vids_dir=args.vids_dir)
 
 
 def run(args, *, hooks: Hooks | None = None, platform: str | None = None) -> int:

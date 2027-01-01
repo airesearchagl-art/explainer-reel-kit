@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from importlib import metadata
 from typing import Any, Callable, Protocol, runtime_checkable
 
+from ...storyboard import VIDS_ENGINE   # Google Vids で作った音を取り込む方法（narration.vids）。つなぐ先は無い
 from ..errors import InputError
 
 DEFAULT_ENGINE = "aivisspeech"
@@ -95,6 +96,9 @@ def get_engine(name: str | None, url: str | None = None, **kwargs: Any) -> TTSEn
     if name == SILENT_ENGINE:   # 設定や --engine の書き方で、声が入るはずの動画が無音になるのを防ぐ
         raise InputError(f"音声合成エンジンに '{SILENT_ENGINE}' は選べません。音なしの動画は、台本に silent: true と書くか、"
                          "erkit make に --silent を付けて作ります")
+    if name == VIDS_ENGINE:
+        raise InputError(f"声の方法 '{VIDS_ENGINE}' は、Google Vids で作った音を取り込んで使うため、キットからつなぐ先がありません。"
+                         "erkit voice vids-export で原稿を書き出し、erkit voice vids-import で音を取り込みます")
     engines = available_engines()
     if name not in engines:
         raise InputError(f"音声合成エンジン '{name}' はありません（使えるもの: {', '.join(sorted(engines))}）")

@@ -1,6 +1,7 @@
 # ナレーション（erkit voice）
 
 音声合成エンジン（既定は AivisSpeech）で、シーンごとの WAV と `durations.json`（スライドの秒数）を作ります。
+関西弁風の声は、Google Vids で人が作った音を取り込んで作ります（下の「Google Vids の声」。使い方は [kansai-voice.md](../guide/kansai-voice.md)）。
 コード: `src/explainer_reel_kit/narration/`。
 
 ```text
@@ -14,7 +15,7 @@ erkit voice review <台本> --run <erkit make の出力フォルダ>            
 | 引数 | 内容 |
 |---|---|
 | `--out-dir` | WAV と durations.json の出力先。既定は `<出力先のルート>/voice/<台本の id>` |
-| `--speaker` | 声（style id）。台本の `reel.voice.speaker` ＞ 設定の `voice.speaker` ＞ 既定の声 より優先 |
+| `--speaker` | 声（style id。`google-vids` では名前）。台本の `reel.voice.speaker` ＞ 設定の `voice.speaker` ＞ 既定の声 より優先 |
 | `--engine` / `--engine-url` | エンジンの名前と URL（既定: 台本・設定・`aivisspeech`、URL はエンジンの既定 `http://127.0.0.1:10101`） |
 | `--dictionary 名前\|パス` | 読み辞書（複数可）。`--no-dictionary` で使わない |
 | `--force` | 内容が変わった既存の WAV を上書きする |
@@ -33,6 +34,64 @@ erkit voice review <台本> --run <erkit make の出力フォルダ>            
 ## 社外秘の台本
 
 台本の区分が `confidential`（未記入も）のときは、エンジンの URL が**この PC（127.0.0.1 / ::1 / localhost）**でなければ、何も送らずに止まる（`voice synth`・`voice kana`・`voice suggest`・`voice review`）。ナレーションの原稿を PC の外へ出さないため。
+`google-vids` は原稿が Google に渡るので、社外秘の台本では選べません（`erkit check` で不合格。`--engine` や設定で選んでも、原稿を書き出す前・動画を作る前に止まる）。
+
+## 声の方法の選び方
+
+| | `aivisspeech`（既定） | `google-vids` |
+|---|---|---|
+| 使うとき | ふだんの声・社外秘の題材 | **関西弁風にしたいとき** |
+| 作り方 | この PC の AivisSpeech に、キットがつなぐ | 人が Google Vids で作った音を、キットが取り込む |
+| 原稿の行き先 | この PC の中だけ | Google に渡る（貼るのは人） |
+| 使える区分 | すべて | `general` だけ（未記入も `confidential` の扱いなので使えない） |
+| 声（`speaker`） | style id の数字 | 名前。`Kori`（低め）/ `Romy`（高め）。Google Vids に出るほかの名前も書ける |
+| 速さ（`speed`） | 0.5〜2.0、省略は 1.0 | **1.0〜1.25、省略は 1.15**。範囲の外は止める |
+| 読み辞書 | 合成のときに当てる | `vids-export` の原稿に当てる |
+
+- 選ぶ所: `--engine` ＞ 台本の `reel.voice.engine` ＞ 設定の `voice.engine` ＞ `aivisspeech`。声と速さは、台本に無ければ、`google-vids` では設定の `voice.google_vids` を使う
+- `--engine` で、台本に書いた方法と違う方法（`google-vids` とほかのエンジン）に替えたときは、台本の `speaker` と `speed` は使わない（声の書き方が違うため）
+- 声ができた後の段（字幕・場面の時間合わせ・`slot_sec`・音量そろえ・書き出し・検証）は、どの方法でも同じ
+
+## Google Vids の声
+
+Google Vids の声はブラウザの画面で作るもので、キットから呼ぶ口は見つかっていません。画面の自動の操作や、有料の API を使う機能はありません。
+
+```text
+erkit voice vids-export <台本> [--sentences 3,7-9] [--dictionary …] [--speaker Romy]
+（人が Google Vids で声を作り、MP4 に書き出す）
+erkit voice vids-import <台本> <音> [--sentences 7] [--start 秒] [--end 秒] [--cuts cuts.yaml] [--force]
+erkit make <台本>
+```
+
+置き場所は `<出力先のルート>/vids/<台本の id>/<声>/`（`--vids-dir` で変えられる）。声ごとに分かれるので、Kori と Romy の両方を作って比べられます。
+
+| ファイル | 中身 |
+|---|---|
+| `原稿_貼り付け用.txt` | 1 文 1 行の原稿（読み辞書を当てた後）。そのまま貼る |
+| `原稿_読み直し.txt` | 変わった文（または `--sentences` の文）だけの原稿。あるときだけ |
+| `手順.md`・`script.json` | 手順と文の番号、書き出したときの文の控え |
+| `voice.json`・`clips/` | 取り込んだ音。文ごとの WAV と、元のファイルの名前・sha256・秒、音量 |
+| `cuts.yaml` | 文ごとの切れ目の秒。直して `--cuts` で渡せる |
+| `listen.html` | 文ごとに聞いて確かめるページ。動画に自動の字幕が入っていれば、それも載せる |
+
+### 取り込み（vids-import）
+
+- 文の切れ目は、0.15 秒以上の無音のうち、無音の長さと、文の長さ（字数の目安）への合い方の両方で選ぶ。読点の間と紛らわしい所と、長さが文と合わない所に印を付ける。印が無くても、`listen.html` で聞いて確かめる
+- 切れ目が文の数に足りないときは止まる（文が抜けている・1 行にまとまっている）
+- `--start`・`--end`: 1 つのファイルに別の声や試しの読みも入っているとき、使う所だけを指す
+- `--sentences 7`: 7 番の文だけを差し替える。音には、その文だけを順に入れておく。ほかの文は前の音のまま
+- 原稿を書き出した後に台本の文が変わっていれば、止まって変わった文を示す
+- 取り込みはこの PC の中だけで行う（ffmpeg）。どこへも送らない
+
+### 場面ごとの WAV にするとき（erkit make・erkit voice synth）
+
+- 速さは ffmpeg の `atempo` で変える（高さは変わらない）。取り込んだ音は元の速さのまま残すので、`speed` を直したら `erkit make` だけやり直す
+- 文ごとの音量のばらつきは、真ん中の文に合わせて ±4 dB まで直す。全体の音量は、今までどおり `mux` の段が -16 LUFS にそろえる
+- 同じ場面の文と文の間は、元の音の間を使う（速さをかけた後で 0.2〜0.6 秒に収める）。別に読み直した文との間は 0.35 秒
+- `slot_sec` の枠に収まらず、要る速さが 1.25 倍を超えるときは、話速では収まらないことを示して止まる
+- 取り込んだ後に台本の文・声が変わっていれば、作る前に止まる
+- WAV はいつも作り直す。AivisSpeech の WAV とは互いに使い回さない
+- `erkit voice kana`・`erkit voice suggest` は使えない（読みを問い合わせる口が無い）。`erkit voice review` は、モーラの列が空になる
 
 ## エンジンの口（TTSEngine）
 
