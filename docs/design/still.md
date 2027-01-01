@@ -13,6 +13,10 @@ output/<id>_question_vertical.png  2160×3840（9:16。縦長の動画の表紙�
 
 例: [window-condensation.points.yaml](../../samples/window-condensation/window-condensation.points.yaml) と [question.html](../../samples/window-condensation/stills/question.html)。
 
+## 描く前に
+
+建築や暮らしのしくみを扱う絵なので、物理や自然に反した絵にしないよう、**実物の大きさ・前後・光・重さを書き出してから**描き、描いた後に同じ項目を見ます。表と記録の書き方は [絵の確認](reality.md)。
+
 ## 決まり
 
 | 決まり | 理由 |
@@ -97,11 +101,13 @@ erkit still samples/window-condensation/window-condensation.points.yaml --shape 
 | `--scale` | 倍率 1 か 2（既定 2） |
 | `--format` | `png`（既定）か `jpeg`。投稿先に画像の容量の上限があるときは `jpeg` か `--scale 1` |
 | `--overview` | 書き出した絵を並べた確認画像。下の段は、スマホの一覧で見る大きさ（幅 320px）の目安 |
+| `--strict` | 仕上げ用。[絵の確認の記録](reality.md)がそろっていなければ、描かずに終了コード 1 |
 | `--channel`・`--executable` | ブラウザの指定（説明図と同じ） |
 
 - 文が絵からはみ出した・見えていない・`data-point` の過不足があるときは失敗です。その絵は `…_NG.png` の名前で残すので、見て直せます
 - 結果は `<出力先>/still-result.json`（形ごとの状態・理由・大きさ・容量）。画像も結果も commit しません
-- 終了コード: 0 すべて描けた / 1 失敗した絵がある / 2 要点シート・HTML・区分の不備で始められない（ブラウザが起動できないときも 2） / 130 人が Ctrl+C で止めた
+- 絵の確認の記録が無い・古いときは `注意: [絵の確認]` が出ます（絵は描かれ、終了コードは変わりません）
+- 終了コード: 0 すべて描けた / 1 失敗した絵がある（`--strict` では、絵の確認の記録がそろっていないときも） / 2 要点シート・HTML・区分の不備で始められない（ブラウザが起動できないときも 2） / 130 人が Ctrl+C で止めた
 
 ## 目で確かめること
 
@@ -111,3 +117,4 @@ erkit still samples/window-condensation/window-condensation.points.yaml --shape 
 2. 絵の大事な所が、文字や幕に隠れていないか
 3. 答えが見えていないか
 4. 来歴の表示（「説明用のイメージ」など）が、3 つの形とも読めるか
+5. 物理や自然に反していないか（[絵の確認](reality.md)の項目を 1 つずつ。描いた担当とは別の人か AI にも見てもらう）

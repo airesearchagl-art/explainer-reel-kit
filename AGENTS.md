@@ -55,6 +55,7 @@
 
 - 台本は仕様（[docs/design/storyboard.md](docs/design/storyboard.md)）に合わせ、**`erkit check` が通るまで直します**
 - **画面を捏造しない**: 実際に撮った画面は `実キャプチャ`、説明図は `説明用再構成図`（`image.label`）。説明図で実際の画面のふりをしない
+- **あり得ない絵を描かない**: 問いの絵（サムネイル）は、描く前に実物の大きさ・前後・光・重さを書き出し、描いた後に同じ項目を見ます。あなたが描いた絵は、別の会話の AI か人にも見てもらいます（[reality.md](docs/design/reality.md)）。見ていない項目を「確かめた」と書きません
 - 赤枠・矢印の位置は**座標を書かず**、mark の名前で指します（説明図は `data-mark`、撮影は操作定義の `marks`）
 - 数値・事実には根拠を付けます（台本のコメントか、別のファイル）。分からないことは人に聞き、作らない
 - MP4・WAV・.pptx・撮影画像・説明図の PNG を commit しません。秘密情報（パスワード・トークン・個人の情報）を書きません
@@ -70,7 +71,7 @@
 | `erkit doctor` | 要るものがそろっているか（社内で認められた AI の許可リストの中身と形も表示） |
 | `erkit check samples/u-value/u-value.storyboard.md` | 台本の検証と区分の表示（`--strict` で警告も不合格） |
 | `erkit diagram samples/u-value/u-value.storyboard.md --out output/u-value --overlay output/u-value/check-diagram.png` | 説明図の HTML を PNG と注釈位置に |
-| `erkit still samples/window-condensation/window-condensation.points.yaml --out output/window-condensation --overview output/window-condensation/check-still.png` | 問いの絵（サムネイル・投稿の絵）を 3 つの形で書き出す（区分が `general` の題材だけ。[書き方](docs/design/still.md)） |
+| `erkit still samples/window-condensation/window-condensation.points.yaml --out output/window-condensation --overview output/window-condensation/check-still.png` | 問いの絵（サムネイル・投稿の絵）を 3 つの形で書き出す（区分が `general` の題材だけ。[書き方](docs/design/still.md)。仕上げは `--strict`: [絵の確認](docs/design/reality.md)の記録がそろっていなければ止まる） |
 | `erkit capture samples/u-value/u-value.storyboard.md --check` | 操作定義と台本の突き合わせだけ（ブラウザ不要） |
 | `erkit capture samples/u-value/u-value.storyboard.md --serve samples/u-value/app --out output/u-value --overlay output/u-value/check-capture.png` | Web 画面の撮影 |
 | `erkit voice kana samples/u-value/u-value.storyboard.md` | ナレーションの読みの確認（AivisSpeech が要る） |

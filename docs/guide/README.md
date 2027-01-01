@@ -71,4 +71,4 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 サンプルのフォルダを写して、中身を置き換えるのがいちばん早い方法です（[04-storyboard.md](04-storyboard.md)）。
 台本・説明図の HTML・撮るページ・操作定義を 1 つのフォルダにまとめます。
 
-台本の仕様は [docs/design/](../design/) にあります（[台本](../design/storyboard.md)・[レシピ](../design/recipes.md)・[説明図](../design/diagram.md)・[撮影](../design/capture-web.md)・[注釈位置](../design/marks.md)・[問いの絵](../design/still.md)・[ナレーション](../design/narration.md)・[通し生成](../design/make.md)・[コード描画](../design/interactive.md)）。
+台本の仕様は [docs/design/](../design/) にあります（[台本](../design/storyboard.md)・[レシピ](../design/recipes.md)・[説明図](../design/diagram.md)・[撮影](../design/capture-web.md)・[注釈位置](../design/marks.md)・[問いの絵](../design/still.md)・[絵の確認](../design/reality.md)・[ナレーション](../design/narration.md)・[通し生成](../design/make.md)・[コード描画](../design/interactive.md)）。

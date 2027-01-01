@@ -298,3 +298,34 @@ def test_sample_draws_in_all_shapes(tmp_path, browser_opts):
     assert (res["ok"], res["failed"]) == (3, 0), res["stills"]
     with Image.open(tmp_path / "window-condensation_question_vertical.png") as im:
         assert im.size == (2160, 3840)
+
+
+# ---------------------------------------------------------------- 絵の確認の記録（reality.py）
+
+def test_strict_stops_before_drawing_without_a_record(tmp_path, no_browser, capsys):
+    p = _setup(tmp_path)
+    assert main(["still", str(p), "--strict"]) == 1
+    err = capsys.readouterr().err
+    assert "描いていません（--strict）" in err and "q.reality.yaml" in err
+    assert not (tmp_path / "output").exists()
+
+
+def test_missing_record_is_only_a_notice(tmp_path, browser_opts, capsys):
+    p = _setup(tmp_path)
+    ch = ["--channel", browser_opts["channel"]] if browser_opts["channel"] else []
+    assert main(["still", str(p), "--scale", "1", "--shape", "wide", *ch]) == 0
+    assert "注意: [絵の確認] question: 記録がありません" in capsys.readouterr().err
+    saved = json.loads((tmp_path / "output" / still.RESULT_NAME).read_text(encoding="utf-8"))
+    assert saved["reality"]["question"]["status"] == "missing" and len(saved["reality"]["question"]["html_sha256"]) == 64
+
+
+def test_strict_draws_when_the_record_is_complete(tmp_path, browser_opts):
+    from test_reality import _example
+    from explainer_reel_kit import reality
+
+    p = _setup(tmp_path)
+    src, doc = tmp_path / "stills" / "q.html", _example()
+    doc["after"]["html_sha256"] = reality.html_sha256(src)
+    reality.record_path(src).write_text(yaml.safe_dump(doc, allow_unicode=True), encoding="utf-8")
+    res = still.run_still(p, scale=1, shapes=["wide"], strict=True, log=_quiet, **browser_opts)
+    assert res["ok"] == 1 and res["reality"]["question"]["status"] == "recorded"
