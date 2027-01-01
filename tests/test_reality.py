@@ -65,6 +65,22 @@ def test_unreadable_record(html):
     assert reality.review(html)["status"] == "invalid"
 
 
+@pytest.mark.parametrize("line,value", [
+    ("  date: 2027-01-01", "  date: 2027-02-30"),             # YAML の日付の読み取りで落ちる
+    ("  date: 2027-01-01", '  date: "2027-02-30"'),           # 形は合うが、無い日付
+    ("px: 840", "px: .inf"), ("px: 840", "px: .nan"), ("px: 840", "px: -.inf"), ("px: 840", "px: 1" + "0" * 400),
+    ("px: 840", "px: 1" + "0" * 5000), ("px: 840", "px: 0x" + "f" * 5000), ("mm: 21,", "mm: 1.0e-320,"), ("mm: [2, 4]", "mm: [.nan, 4]"),
+])
+def test_impossible_values_never_crash(html, line, value):
+    """記録の書き間違いで、絵が描けなくなってはいけない（review は例外を出さず、書き方の間違いとして返す）。"""
+    text = re.search(r"```yaml\n(.*?)```", DOC.read_text(encoding="utf-8"), re.S).group(1)
+    assert line in text
+    reality.record_path(html).write_text(text.replace(line, value), encoding="utf-8")
+    res = reality.review(html)
+    assert res["status"] == "invalid" and len(res["problems"]) == 1 and len(res["problems"][0]) < 1000
+    json.dumps(res)
+
+
 def test_before_only_is_open(html):
     doc = _example()
     doc.pop("after")
@@ -90,6 +106,27 @@ def test_ng_remains_and_author_only_is_a_note(html):
     assert any("描いた担当だけ" in n for n in res["notes"])
 
 
+@pytest.mark.parametrize("item,stops", [("sizes", True), ("layers", True), ("light", True), ("support", True),
+                                        ("topics", False), ("changed", False)])
+def test_unknown_stops_only_for_the_items_seen_every_time(html, item, stops):
+    doc = _example()
+    doc["after"]["results"]["topics"]["result"] = "ok"
+    doc["after"]["results"][item] = {"result": "unknown", "how": "読めない"}
+    res = _write(html, doc)
+    text = f"確かめられていません: {reality.ITEMS[item]}（読めない）"
+    assert (res["problems"], res["notes"]) == (([text], []) if stops else ([], [text]))
+
+
+def test_sizes_need_two_measured_things_at_the_same_depth(html):
+    doc = _example()
+    doc["before"]["sizes"][1].pop("px")
+    assert "大きさを比べられません" in _write(html, doc)["problems"][0]
+    doc["before"]["sizes"][1].update(px=120, depth="奥")
+    assert "大きさを比べられません" in _write(html, doc)["problems"][0]
+    doc.pop("after")                                                      # 描く前は px が無くてよい
+    assert _write(html, doc)["problems"] == ["描いた後の確認がまだです（after が無い）"]
+
+
 def test_changed_needs_how_it_is_told(html):
     doc = _example()
     doc["after"]["results"]["sizes"] = {"result": "changed", "how": "水滴を拡大した"}
@@ -105,7 +142,7 @@ def _s(what, mm, px=None, depth=None):
 
 
 def test_drop_far_larger_than_the_bar():
-    """実際にあった間違い: 桟 42 px に、水滴 255 px。"""
+    """実際にあった間違い: 桟 42 px に、水滴 255 px（桟の幅は仮に 21 mm）。"""
     sizes = [_s("桟の幅", 21, 42), _s("水滴の幅", [2, 4], 255)]
     (text,) = reality.scale_problems(sizes)
     assert "「桟の幅」21 mm が 42 px なら、「水滴の幅」2〜4 mm は 4〜8 px のはずですが、255 px です" in text and "31.9 倍" in text

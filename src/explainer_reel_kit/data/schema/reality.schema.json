@@ -26,11 +26,11 @@
               "mm": {
                 "description": "実物の大きさ。幅があるときは [最小, 最大]",
                 "oneOf": [
-                  {"type": "number", "exclusiveMinimum": 0},
-                  {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "exclusiveMinimum": 0}}
+                  {"$ref": "#/$defs/mm"},
+                  {"type": "array", "minItems": 2, "maxItems": 2, "items": {"$ref": "#/$defs/mm"}}
                 ]
               },
-              "px": {"type": "number", "exclusiveMinimum": 0, "description": "同じ所を絵の上で測った大きさ（1 つの形の中で測る）"},
+              "px": {"type": "number", "minimum": 0.01, "maximum": 100000, "description": "同じ所を絵の上で測った大きさ（1 つの形の中で測る）"},
               "depth": {"$ref": "#/$defs/text", "description": "奥行きの違う物を分ける名前。同じ名前（省略どうしも）の物だけを比べる"},
               "source": {"$ref": "#/$defs/text", "description": "実物の大きさの出典。確かめていなければ、そう書く"}
             }
@@ -81,6 +81,7 @@
     }
   },
   "$defs": {
+    "mm": {"type": "number", "minimum": 0.0001, "maximum": 1000000000},
     "text": {"type": "string", "pattern": "\\S", "maxLength": 400},
     "result": {
       "type": "object",
