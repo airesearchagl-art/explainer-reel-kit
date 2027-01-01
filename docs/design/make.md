@@ -34,7 +34,7 @@ erkit make <台本> [--serve 撮影するページのフォルダ] [--label 一�
 - `--render-mode`: 映像の作り方。`--render-mode` ＞ 台本の `reel.render_mode` ＞ `slides`（[interactive.md](interactive.md)）
 - `--reuse-run`: 前の出力フォルダの `work/narration` の WAV を使い回し、変わった段落だけ合成する（前の出力フォルダは読むだけ。[narration.md](narration.md) の「作り直しの決まり」）
 - `--silent`: 音なしで作る（下の「音なし」）
-- `--engine`: 声の方法。`google-vids` は、先に `erkit voice vids-import` で音を取り込んでおく（無ければ、何も作らずに次にすることを示して止まる。[narration.md](narration.md) の「Google Vids の声」）。`--engine-url`・`--dictionary` とは一緒に使えない。`--reuse-run` を付けても、声は取り込んだ音から作り直す
+- `--engine`: 声の方法。`google-vids` は、先に `erkit voice vids-import` で音を取り込んでおく（無いとき、文と声がずれているかもしれない印が残っているときは、何も作らずに次にすることを示して止まる。[narration.md](narration.md) の「Google Vids の声」）。`--engine-url`・`--dictionary` とは一緒に使えない。`--reuse-run` を付けても、声は取り込んだ音から作り直す
 
 例: `erkit make examples/hello-kit.storyboard.md --serve examples/hello-page`
 

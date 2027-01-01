@@ -493,7 +493,7 @@ def _vids_place(args, cfg: kit_config.KitConfig) -> tuple[dict[str, Any], vids.V
     if not _is_storyboard(path):
         raise InputError("台本（.storyboard.md / .json）だけを受け付けます（区分を読むため）")
     doc = _load_storyboard(path)
-    vids.require_general(doc)
+    vids.require_general_subject(doc, path)
     if sb.is_silent(doc):
         raise InputError("この台本は音なし（silent: true）です。声は作りません")
     settings = vids.resolve_settings(doc["reel"].get("voice") if _uses_vids(doc, cfg, None) else None, cfg, args.speaker)
@@ -536,11 +536,11 @@ def _cmd_vids_import(args, cfg: kit_config.KitConfig) -> int:
     if not res.script_checked:
         print("注意: 書き出した原稿の記録が無いため、貼った原稿と今の台本が同じかは確かめていません", file=sys.stderr)
     if res.marked:
-        print(f"注意: 分け方が怪しい文が {len(res.marked)} あります。聞いて確かめ、ずれていれば {vids.CUTS_FILENAME} の秒を直して"
-              " --cuts で取り込み直してください", file=sys.stderr)
+        print(f"注意: 文と声がずれているかもしれない文が {len(res.marked)} あります。確かめるまで、動画は作れません。"
+              + vids.recheck_text(res.out, res.voice, settings.speaker, args.storyboard), file=sys.stderr)
     _note_engine(doc, cfg)
     print(f"取り込みました: {res.out / vids.VOICE_FILENAME}（{settings.speaker}、{len(res.numbers)} 文）")
-    print(f"聞いて確かめるページ: {res.out / vids.LISTEN_FILENAME}")
+    print(f"聞いて確かめるページ: {res.out / vids.LISTEN_FILENAME}（全部の文を聞いてください。順番の入れ替わりは見つけられません）")
     return 0
 
 

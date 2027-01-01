@@ -150,6 +150,29 @@ def test_confidential_never_reaches_vids(tmp_path, line, capsys):
     assert "社外秘" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("other,stops", [("kansai-voice-sns", True), ("kansai", True), ("kansai-voice2", False)])
+@pytest.mark.parametrize("line", ["confidentiality: confidential ", "# "])
+def test_confidential_storyboard_of_the_same_subject_is_refused(tmp_path, capsys, other, stops, line):
+    """本編と SNS 版のどちらかが社外秘なら、general の側の原稿も書き出さない。"""
+    path = _copy(tmp_path)
+    text = path.read_text(encoding="utf-8").replace("id: kansai-voice", f"id: {other}", 1).replace("confidentiality: general ", line, 1)
+    (path.parent / "other.storyboard.md").write_text(text, encoding="utf-8")
+    root = ["--output-root", str(tmp_path / "out")]
+    assert erkit(["voice", "vids-export", str(path), *root]) == (2 if stops else 0)
+    assert (tmp_path / "out").exists() is not stops
+    if stops:
+        assert "other.storyboard.md が社外秘" in capsys.readouterr().err
+        assert erkit(["voice", "vids-import", str(path), str(_speech(tmp_path / "a.wav", _lines(path))), *root]) == 2
+        assert not (tmp_path / "out").exists()
+
+
+def test_unreadable_storyboard_beside_stops_the_export(tmp_path, capsys):
+    path = _copy(tmp_path)
+    (path.parent / "broken.storyboard.json").write_text("{", encoding="utf-8")
+    assert erkit(["voice", "vids-export", str(path), "--output-root", str(tmp_path / "out")]) == 2
+    assert "broken.storyboard.json" in capsys.readouterr().err and not (tmp_path / "out").exists()
+
+
 def test_general_with_offline_is_allowed(tmp_path):
     """--offline: 取り込んだ音を読むだけなので、作れる。"""
     m = Maker(_opts(SAMPLE, tmp_path, offline=True, dry_run=True), log=QUIET)
@@ -200,6 +223,36 @@ def test_split_marks_what_is_doubtful_and_stops_when_a_sentence_is_missing():
         vids.split_speech([(1.0, 1.5)], 3.0, ["あ。", "い。", "う。"])
     with pytest.raises(InputError, match="声が見つかりません"):
         vids.split_speech([(0.0, 3.0)], 3.0, ["あ。"])
+
+
+def _drop(runs, total, cuts, k):
+    """k 番目（0 から）の文の声と、その隣の間が抜けた音の、無音の区間。"""
+    a, b = (cuts[k].start, cuts[k + 1].start) if k + 1 < len(cuts) else (cuts[k - 1].end, cuts[k].end)
+    return [(s, e) for s, e in runs if e <= a] + [(s - b + a, e - b + a) for s, e in runs if s >= b], total - b + a
+
+
+def _double(runs, total, cuts, k):
+    """k 番目（0 から）の文を 2 回読んだ音の、無音の区間。"""
+    a, b = cuts[k].start, cuts[k].end
+    d = b - a + 0.9
+    again = [(b, b + 0.9)] + [(s + d, e + d) for s, e in runs if s >= a and e <= b]
+    return sorted([(s, e) for s, e in runs if e <= b] + again + [(s + d, e + d) for s, e in runs if s >= b]), total + d
+
+
+@pytest.mark.parametrize("change", [_drop, _double])
+@pytest.mark.parametrize("k", range(8))
+def test_split_marks_a_missing_or_doubled_sentence(change, k):
+    """8 文のどれが抜けても、2 回読まれても、切れ目の数は足りてしまう。必ず印が付く。"""
+    cuts = vids.split_speech(MEASURED, 27.36, MEASURED_TEXTS)
+    runs, total = change(MEASURED, 27.36, cuts, k)
+    assert any(c.marks for c in vids.split_speech(runs, total, MEASURED_TEXTS))
+
+
+def test_split_uses_the_usual_speed_when_there_is_nothing_to_compare():
+    """読み直しの 1 文だけの音: 比べる文が無いので、前に取り込んだ音の速さと比べる。"""
+    text = ["ああああああああああ。"]
+    assert not vids.split_speech([], 1.5, text, 0.15)[0].marks
+    assert "長さが文と合わない" in vids.split_speech([], 4.0, text, 0.15)[0].marks
 
 
 def test_parse_numbers():
@@ -263,6 +316,61 @@ def test_import_with_range_and_hand_written_cuts(tmp_path):
     cuts.write_text("cuts:\n  - {start: 0, end: 1}\n", encoding="utf-8")
     with pytest.raises(InputError, match="文の数（8）"):
         vids.import_audio(doc, two, tmp_path / "b", KORI, cuts=cuts, force=True)
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("k", range(8))
+def test_nothing_is_made_while_a_sentence_may_be_missing(tmp_path, no_network, capsys, k):
+    """1 文抜けた音: 取り込めても、確かめるまで voice synth も make も止まり、何も作らない。"""
+    path, root = _copy(tmp_path), ["--output-root", str(tmp_path / "out")]
+    lines = _lines(path)
+    wav = _speech(tmp_path / "a.wav", lines[:k] + lines[k + 1:])
+    assert erkit(["voice", "vids-import", str(path), str(wav), *root]) == 0
+    assert "確かめるまで、動画は作れません" in capsys.readouterr().err
+    made = sorted(p.name for p in (tmp_path / "out").iterdir())
+    assert erkit(["voice", "synth", str(path), *root]) == 2
+    assert "文と声がずれているかもしれない" in capsys.readouterr().err
+    with pytest.raises(MakeError, match="文と声がずれているかもしれない.*全部聞いて.*--cuts.*cuts.yaml --force"):
+        Maker(_opts(path, tmp_path), log=QUIET).execute()
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == made == ["vids"]
+
+
+@needs_ffmpeg
+def test_marked_voice_goes_on_after_a_person_checked_it(tmp_path, no_network, capsys):
+    """抜けは無いが、文の間が読点の間と紛らわしい音。聞いて確かめ、表示されたとおりに取り込み直すと進める。"""
+    path, root = _copy(tmp_path), ["--output-root", str(tmp_path / "out")]
+    wav = _speech(tmp_path / "a.wav", _lines(path), gap=0.55, comma=0.5)
+    assert erkit(["voice", "vids-import", str(path), str(wav), *root]) == 0
+    assert erkit(["voice", "synth", str(path), *root]) == 2
+    folder = vids.voice_dir(tmp_path / "out", "kansai-voice", "Kori")
+    before = vids.load_voice(folder)
+    shown = vids.recheck_text(folder, before, "Kori", path).split("erkit ")[1].split()
+    shown[shown.index("a.wav")] = str(wav)   # 動画は保存した場所のパスにする
+    capsys.readouterr()
+    assert erkit([a.strip("'\"") for a in shown]) == 0
+    assert "かもしれない" not in capsys.readouterr().err
+    after = vids.load_voice(folder)
+    assert [c["source"] for c in after["sentences"]] == [c["source"] for c in before["sentences"]]
+    assert not any(c["marks"] for c in after["sentences"])
+    assert erkit(["voice", "synth", str(path), *root]) == 0
+
+
+@needs_ffmpeg
+def test_reread_is_checked_too(tmp_path):
+    """一部の差し替え: ほかの文に印があるうちは受け付けない。差し替える音の抜けにも印が付き、全部の cuts.yaml は残る。"""
+    path = _copy(tmp_path)
+    doc, lines, out = sb.load_storyboard(path), _lines(path), tmp_path / "vids"
+    again = _speech(tmp_path / "again.wav", lines[2:3])
+    vids.import_audio(doc, _speech(tmp_path / "bad.wav", lines[:2] + lines[3:]), out, KORI)
+    with pytest.raises(InputError, match="文と声がずれているかもしれない"):
+        vids.import_audio(doc, again, out, KORI, numbers=[3])
+    vids.import_audio(doc, _speech(tmp_path / "all.wav", lines), out, KORI, force=True)
+    cuts = (out / vids.CUTS_FILENAME).read_bytes()
+    assert vids.import_audio(doc, again, out, KORI, numbers=[3]).marked == []
+    assert vids.import_audio(doc, again, out, KORI, numbers=[3, 5]).marked   # 2 文のつもりが 1 文しかない
+    with pytest.raises(InputError, match="--cuts .*cuts_読み直し.yaml.* --sentences 3,5"):
+        vids.ready_voice(out, vids.storyboard_sentences(doc), "Kori", path)
+    assert (out / vids.CUTS_FILENAME).read_bytes() == cuts
 
 
 # ------------------------------------------------------------------ 場面ごとの WAV

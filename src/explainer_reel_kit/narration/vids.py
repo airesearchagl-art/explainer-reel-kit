@@ -52,13 +52,18 @@ PASTE_FILENAME = "原稿_貼り付け用.txt"
 REREAD_FILENAME = "原稿_読み直し.txt"
 STEPS_FILENAME = "手順.md"
 CUTS_FILENAME = "cuts.yaml"
+REREAD_CUTS_FILENAME = "cuts_読み直し.yaml"   # --sentences で取り込んだ分。全部の cuts.yaml は残す
 LISTEN_FILENAME = "listen.html"
 
 # 切り分け
 MIN_GAP_SEC = 0.15          # 文の切れ目になりうる無音
 LEAD_SEC, TAIL_SEC = 0.03, 0.08   # 声の前後に残す長さ
 FADE_IN_SEC, FADE_OUT_SEC = 0.006, 0.024
-CLOSE_GAP_RATIO = 1.3       # 選んだ切れ目が、文の中の無音のこの倍より短ければ「紛らわしい」
+# 選んだ切れ目の無音が、次のどれかより短ければ「切れ目が紛らわしい」。文が抜けると、代わりに読点の間が選ばれるため。
+# 実際の声 4 つでは、文の間が 0.60 秒以上（真ん中の値の 0.51 倍以上）、読点の間が 0.44 秒以下だった
+CLOSE_GAP_RATIO = 1.3       # 選ばなかった無音（読点の間）のうち、いちばん長いもののこの倍
+SHORT_GAP_RATIO = 0.45      # 選んだ切れ目の真ん中の値のこの倍
+SHORT_GAP_SEC = 0.5          # 逆に、文の中にこれ以上の無音が残れば「文の中の間が長い」
 ODD_RATE = 1.7              # 1 字あたりの秒が、真ん中の値のこの倍（か逆数）を外れたら「長さが合わない」
 
 # 並べるとき
@@ -112,6 +117,18 @@ def require_general(doc: Mapping[str, Any]) -> None:
             "この台本は社外秘（confidential）の扱いです。Google Vids の声は、ナレーションの原稿を Google に渡すため使えません。"
             " 声を AivisSpeech（voice.engine: aivisspeech。この PC の中だけで作る）にしてください"
             "（公開済みの情報だけの台本なら、人が確かめて confidentiality: general と書く）")
+
+
+def require_general_subject(doc: Mapping[str, Any], storyboard: Path) -> None:
+    """同じフォルダにある同じ題材の台本（本編 ``x`` と ``x-sns``）も general か。片方が社外秘なら、原稿を Google に渡さない。"""
+    require_general(doc)
+    try:
+        path = sb.confidential_sibling(doc["reel"]["id"], Path(storyboard).parent)
+    except sb.UnreadableSibling as e:
+        raise InputError(str(e)) from e
+    if path is not None:
+        raise InputError(f"同じ題材の台本 {path.name} が社外秘（confidential）の扱いです。Google Vids の声は、原稿を Google に渡すため使えません。"
+                         " 声を AivisSpeech（voice.engine: aivisspeech）にしてください（区分を general に変えるのは人だけです）")
 
 
 def voice_dir(root: Path, reel_id: str, speaker: str) -> Path:
@@ -227,7 +244,7 @@ def _steps(doc: Mapping[str, Any], settings: VidsSettings, sents: list[Sentence]
 3. 声を **{settings.speaker}** にして、ナレーションを入れます。速さは Vids では変えません（キットが {settings.speed:g} 倍にします）
 4. 動画を MP4 で書き出し、この PC に保存します
 5. 取り込みます: `erkit voice vids-import 台本のパス 保存した動画のパス`
-6. `{LISTEN_FILENAME}` を開き、文ごとに聞いて、読み違いと切れ目を確かめます
+6. `{LISTEN_FILENAME}` を開き、**全部の文を聞いて**、抜け・順番・読み違い・切れ目を確かめます（順番が入れ替わった音は、キットでは見つけられません）
 
 読み違えた文は、漢字をかなにする・読点を足すなどして、その文だけ作り直せます。台本を直してから、もう一度原稿を書き出してください
 （画面の字幕は、段落の後の `<!-- subtitle: … -->` で元の書き方のままにできます）。
@@ -290,10 +307,12 @@ class Cut:
     marks: tuple[str, ...] = ()
 
 
-def split_speech(runs: Sequence[tuple[float, float]], total: float, texts: Sequence[str]) -> list[Cut]:
+def split_speech(runs: Sequence[tuple[float, float]], total: float, texts: Sequence[str],
+                 usual_rate: float | None = None) -> list[Cut]:
     """無音の区間と文の並びから、文ごとの区間を決める。
 
     文の数 − 1 個の切れ目を、無音の長さと、文の長さ（字数の目安）への合い方の両方で選ぶ。
+    usual_rate: 前に取り込んだ音の、重み 1 あたりの秒。文が 2 つ以下で、比べる文が無いときの目安。
     """
     a = next((e for s, e in runs if s <= 1e-6), 0.0)
     b = next((s for s, e in runs if e >= total - 1e-6 and s > 0), total)
@@ -332,17 +351,21 @@ def split_speech(runs: Sequence[tuple[float, float]], total: float, texts: Seque
     edges = [a] + [x for i in picked for x in gaps[i]] + [b]
     spans = [(edges[2 * k], edges[2 * k + 1]) for k in range(n)]
     chosen = set(picked)
-    inner = [max((e - s for i, (s, e) in enumerate(gaps) if i not in chosen and s >= x and e <= y), default=0.0)
-             for x, y in spans]
+    left = [(s, e) for i, (s, e) in enumerate(gaps) if i not in chosen]
+    rest = max((e - s for s, e in left), default=0.0)
+    lengths = sorted(gaps[i][1] - gaps[i][0] for i in picked)
+    short = max(CLOSE_GAP_RATIO * rest, SHORT_GAP_SEC, SHORT_GAP_RATIO * lengths[len(lengths) // 2]) if picked else 0.0
     rates = sorted((y - x) / w for (x, y), w in zip(spans, ws))
-    mid = rates[len(rates) // 2]
+    mid = rates[len(rates) // 2] if n > 2 else usual_rate
     out = []
     for k, (x, y) in enumerate(spans):
         marks = []
         near = [gaps[i][1] - gaps[i][0] for i in (picked[k - 1:k] if k else []) + picked[k:k + 1]]
-        if inner[k] and any(g < CLOSE_GAP_RATIO * inner[k] for g in near):
+        if any(g < short for g in near):
             marks.append("切れ目が紛らわしい")
-        if n > 2 and not 1 / ODD_RATE <= (y - x) / ws[k] / mid <= ODD_RATE:
+        if any(s >= x and e <= y and e - s >= SHORT_GAP_SEC for s, e in left):   # 2 回読んだ・言い直した
+            marks.append("文の中の間が長い")
+        if mid and not 1 / ODD_RATE <= (y - x) / ws[k] / mid <= ODD_RATE:
             marks.append("長さが文と合わない")
         out.append(Cut(x, y, tuple(marks)))
     return out
@@ -464,6 +487,8 @@ def import_audio(doc: Mapping[str, Any], source: Path, out: Path, settings: Vids
         if lost:
             raise InputError("音の無い文がほかにもあります。一緒に作って --sentences に入れてください: "
                              + "、".join(f"{s.no}（{s.label}）" for s in lost))
+        if any(c["marks"] for c in kept.values()):   # 全部の音で文がずれていると、1 文だけ差し替えても直らない
+            _refuse_marked(out, previous, settings.speaker, "台本のパス")
 
     _mkdir(out / "clips")
     offset = start or 0.0
@@ -481,7 +506,9 @@ def import_audio(doc: Mapping[str, Any], source: Path, out: Path, settings: Vids
             raise InputError(f"{cuts.name}: 秒が音の長さ（{offset:g}〜{offset + total / rate:.2f} 秒）の外です")
         margin = (0.0, 0.0)      # 書かれた秒のとおりに切る
     else:
-        spans = split_speech([(a / rate, b / rate) for a, b in runs], total / rate, [s.text for s in targets])
+        known = sorted(c["sec"] / weight(c["text"]) for c in kept.values())
+        spans = split_speech([(a / rate, b / rate) for a, b in runs], total / rate, [s.text for s in targets],
+                             known[len(known) // 2] if known else None)
         margin = (LEAD_SEC, TAIL_SEC)
 
     digest = hashlib.sha256(source.read_bytes()).hexdigest()
@@ -502,7 +529,7 @@ def import_audio(doc: Mapping[str, Any], source: Path, out: Path, settings: Vids
                                  "start": round(a / rate + offset, 3), "end": round(b / rate + offset, 3)},
                       "marks": list(c.marks)}
     voice = {"format": VOICE_FORMAT, "version": VOICE_VERSION, "engine": VIDS_ENGINE, "reel_id": doc["reel"]["id"],
-             "voice": settings.speaker,
+             "voice": settings.speaker, "last_import": {"source": source.name, "sentences": list(numbers) if numbers else None},
              "sentences": [{"no": s.no, "id": s.label, **{k: v for k, v in (made.get(s.no) or kept[s.no]).items()
                                                           if k not in ("no", "id")}} for s in sents]}
     _write_text(out / VOICE_FILENAME, json.dumps(voice, ensure_ascii=False, indent=2) + "\n")
@@ -510,7 +537,7 @@ def import_audio(doc: Mapping[str, Any], source: Path, out: Path, settings: Vids
     for c in (previous or {}).get("sentences", []):   # 前の取り込みの、もう使わない切り出しだけを消す
         if c["clip"] not in used:
             (out / c["clip"]).unlink(missing_ok=True)
-    _write_text(out / CUTS_FILENAME, _cuts_text(source, targets, made))
+    _write_text(out / _cuts_name(numbers), _cuts_text(source, targets, made))
     captions = captions_of(source, ffmpeg)
     _write_text(out / LISTEN_FILENAME, _listen_page(voice, set(made), captions))
     return Imported(out, voice, [s.no for s in targets], [c for c in voice["sentences"] if c["no"] in made and c["marks"]],
@@ -538,10 +565,39 @@ def changes_text(sents: Sequence[Sentence], old: Sequence[str]) -> str:
                                 f"なくなった文 {removed}" if removed and not changed else "") if x)
 
 
+def _cuts_name(numbers: Sequence[int] | None) -> str:
+    return REREAD_CUTS_FILENAME if numbers else CUTS_FILENAME
+
+
+def recheck_text(folder: Path, voice: Mapping[str, Any], speaker: str, storyboard: Path | str) -> str:
+    """印の付いた文を、聞いて確かめた後にすること。"""
+    from ..reel.make import quote_arg
+
+    last = voice.get("last_import") or {}
+    numbers = last.get("sentences")
+    command = ["erkit", "voice", "vids-import", str(storyboard), str(last.get("source") or "取り込んだ動画"), "--speaker", speaker,
+               "--vids-dir", str(folder), "--cuts", str(Path(folder) / _cuts_name(numbers))]
+    command += ["--sentences", ",".join(map(str, numbers))] if numbers else ["--force"]
+    return (f"{Path(folder) / LISTEN_FILENAME} で、印の無い文も含めて全部聞いてください。"
+            "文が抜けていたり、順番が違ったりしたら、Google Vids で作り直して取り込みます。"
+            f"切れ目がずれていたら {_cuts_name(numbers)} の秒を直します。"
+            f"全部の文と声が合っていたら、次で取り込み直すと進めます（動画は保存した場所のパスに）: "
+            + " ".join(quote_arg(c) for c in command))
+
+
+def _refuse_marked(folder: Path, voice: Mapping[str, Any], speaker: str, storyboard: Path | str) -> None:
+    rows = [c for c in voice["sentences"] if c["marks"]]
+    if rows:
+        names = "、".join(f"{c['no']} 番「{c['text']}」" for c in rows[:5]) + (f" ほか {len(rows) - 5} 文" if len(rows) > 5 else "")
+        raise InputError(f"取り込んだ声に、文と声がずれているかもしれない所があります（{names}）。"
+                         + recheck_text(folder, voice, speaker, storyboard))
+
+
 def _cuts_text(source: Path, targets: Sequence[Sentence], made: Mapping[int, Mapping[str, Any]]) -> str:
     rows = "".join(f"  - {{start: {made[s.no]['source']['start']:.2f}, end: {made[s.no]['source']['end']:.2f}}}"
                    f"   # {s.no}（{s.label}）{s.text}\n" for s in targets)
-    return (f"# {source.name} を文ごとに分けた秒。切れ目がずれていたら秒を直し、--cuts にこのファイルを渡して取り込み直す\n"
+    return (f"# {source.name} を文ごとに分けた秒。全部の文を聞いて、切れ目がずれていたら秒を直し、--cuts にこのファイルを渡して取り込み直す\n"
+            "# --cuts で取り込むと、聞いて確かめた切れ目として扱い、怪しい所の印を付けない\n"
             f"cuts:\n{rows}")
 
 
@@ -564,8 +620,10 @@ table{{border-collapse:collapse;width:100%}}td,th{{border:1px solid #ccc;padding
 th{{background:#f3f3f3}}.s{{color:#555;font-size:12px;margin-top:4px}}.m{{background:#fff4e0}}audio{{width:240px;height:32px}}
 </style></head><body>
 <h1>取り込んだ声の確かめ（{esc(voice["voice"])}）</h1>
-<p>文と声が合っているか、文の頭や終わりが切れていないか、読み違いが無いかを聞いて確かめます。速さは、動画を作るときに変えます（ここでは元の速さ）。
-色の付いた行は、分け方が怪しい所です。</p>
+<p><b>全部の文を聞いて</b>、文と声が合っているか、文の順番が違わないか、頭や終わりが切れていないか、読み違いが無いかを確かめます。
+速さは、動画を作るときに変えます（ここでは元の速さ）。</p>
+<p>色の付いた行は、分け方が怪しい所です。1 文抜けていると、印の付いた文の近くで、文と声が 1 つずつずれていることがあります。
+文の順番が入れ替わった音には、印が付きません。</p>
 <table><tr><th>番号</th><th>場面</th><th>文</th><th>声</th></tr>{rows}</table>
 {cap}</body></html>
 """
@@ -603,6 +661,7 @@ def ready_voice(folder: Path, sents: Sequence[Sentence], speaker: str, storyboar
     missing = [c["clip"] for c in voice["sentences"] if not (folder / c["clip"]).is_file()]
     if missing:
         raise InputError(f"取り込んだ音のファイルがありません: {folder / missing[0]}。erkit voice vids-import をやり直してください")
+    _refuse_marked(folder, voice, speaker, storyboard)
     return voice
 
 
@@ -708,4 +767,5 @@ def _made_with_vids(out_dir: Path) -> bool:
 
 __all__ = ["VIDS_ENGINE", "VIDS_MAX_SPEED", "VIDS_MIN_SPEED", "Cut", "Exported", "Imported", "Sentence", "VidsEngine",
            "VidsSettings", "export_script", "import_audio", "load_voice", "make_vids", "parse_numbers", "ready_voice",
+           "recheck_text", "require_general", "require_general_subject",
            "resolve_settings", "sentences_of", "split_speech", "storyboard_sentences", "vids_narration", "voice_dir"]

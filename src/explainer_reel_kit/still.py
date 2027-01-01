@@ -100,29 +100,21 @@ def load_points(path: Path) -> dict[str, Any]:
     return data
 
 
-def same_subject(a: Any, b: Any) -> bool:
-    """同じ題材の id か: 同じ、または片方がもう片方に ``-`` で言葉を足したもの（``x`` と ``x-sns``）。"""
-    return isinstance(a, str) and isinstance(b, str) and (a == b or a.startswith(b + "-") or b.startswith(a + "-"))
-
-
 def check_public(points: dict[str, Any], folder: Path) -> None:
     """社外に出してよい題材か。要点シートと、同じフォルダにある同じ題材の台本の両方が general のときだけ通す。
 
-    同じ題材かは id で見る（same_subject）。まったく違う id を付けた台本は見つけられない。
+    同じ題材かは id で見る（storyboard.same_subject）。まったく違う id を付けた台本は見つけられない。
     """
     if points["confidentiality"] != sb.GENERAL:
         raise StillError("問いの絵は社外に出すためのものなので、confidentiality が general の題材だけを書き出します"
                          f"（いま: {points['confidentiality']}）")
-    for path in sorted([*Path(folder).glob("*.storyboard.md"), *Path(folder).glob("*.storyboard.json")]):
-        try:
-            doc = sb.load_storyboard(path)
-        except (sb.ConversionError, json.JSONDecodeError, UnicodeDecodeError, OSError) as e:
-            raise StillError(f"同じフォルダの台本を読めず、区分を確かめられません: {path.name}（{e}）") from e
-        reel = doc.get("reel") if isinstance(doc, dict) else None
-        reel_id = reel.get("id") if isinstance(reel, dict) else None
-        if same_subject(reel_id, points["id"]) and sb.confidentiality(doc) != sb.GENERAL:
-            raise StillError(f"台本 {path.name} の区分が general ではないので、問いの絵を書き出しません"
-                             "（区分を general に変えるのは人だけです）")
+    try:
+        path = sb.confidential_sibling(points["id"], folder)
+    except sb.UnreadableSibling as e:
+        raise StillError(str(e)) from e
+    if path is not None:
+        raise StillError(f"台本 {path.name} の区分が general ではないので、問いの絵を書き出しません"
+                         "（区分を general に変えるのは人だけです）")
 
 
 def still_texts(points: dict[str, Any], spec: dict[str, Any]) -> dict[str, str]:

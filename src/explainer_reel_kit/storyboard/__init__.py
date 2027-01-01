@@ -274,6 +274,31 @@ def confidentiality(doc: Any) -> str:
     return value if value in CONFIDENTIALITY_VALUES else CONFIDENTIAL
 
 
+def same_subject(a: Any, b: Any) -> bool:
+    """同じ題材の id か: 同じ、または片方がもう片方に ``-`` で言葉を足したもの（``x`` と ``x-sns``）。"""
+    return isinstance(a, str) and isinstance(b, str) and (a == b or a.startswith(b + "-") or b.startswith(a + "-"))
+
+
+class UnreadableSibling(ValueError):
+    """同じフォルダに読めない台本があり、同じ題材が社外秘かを確かめられない。"""
+
+
+def confidential_sibling(reel_id: Any, folder: Path | str) -> Path | None:
+    """同じフォルダにある同じ題材の台本のうち、区分が general ではないもの。無ければ None。
+
+    同じ題材かは id で見る（same_subject）。まったく違う id や、別のフォルダの台本は見つけられない。
+    """
+    for path in sorted([*Path(folder).glob("*.storyboard.md"), *Path(folder).glob("*.storyboard.json")]):
+        try:
+            doc = load_storyboard(path)
+        except (ConversionError, json.JSONDecodeError, UnicodeDecodeError, OSError) as e:
+            raise UnreadableSibling(f"同じフォルダの台本を読めず、区分を確かめられません: {path.name}（{e}）") from e
+        reel = doc.get("reel") if isinstance(doc, dict) else None
+        if same_subject(reel.get("id") if isinstance(reel, dict) else None, reel_id) and confidentiality(doc) != GENERAL:
+            return path
+    return None
+
+
 def render_mode(doc: Any, override: str | None = None) -> str:
     """映像の作り方（slides / interactive）。コマンドの指定（override）が台本の ``reel.render_mode`` より優先。
 

@@ -10,7 +10,7 @@
 | 関西弁風の動画 | Google Vids | `engine: google-vids` と `speaker` |
 | 社外秘を含む・分からない | **AivisSpeech だけ** | `google-vids` は選べない |
 
-Google Vids では、ナレーションの原稿が Google に渡ります。区分が `general`（公開済みの情報・一般的な知識だけ）の台本でしか使えません。`confidential` や未記入のままなら、キットが止まります。
+Google Vids では、ナレーションの原稿が Google に渡ります。区分が `general`（公開済みの情報・一般的な知識だけ）の台本でしか使えません。`confidential` や未記入のままなら、キットが止まります。同じフォルダに同じ題材の台本（本編 `x` と SNS 版 `x-sns`）があり、その片方が社外秘のときも、原稿を書き出す前に止まります。別のフォルダや、まったく違う `id` の台本は見つけられないので、人が確かめてください。
 
 ### Kori と Romy の使い分け
 
@@ -26,6 +26,8 @@ Google Vids では、ナレーションの原稿が Google に渡ります。区
 ### 速さ
 
 標準は **1.15 倍**、上限は **1.25 倍**です。台本の `speed` に 1.0〜1.25 で書きます。1.25 を超えると止まります。高さは変わりません。
+
+Google Vids の側では速さを変えないでください。Vids で速くした音は、キットでは見分けられません。その上にキットの速さが重なり、1.25 倍を超えてしまいます。
 
 ## 作る手順
 
@@ -67,10 +69,17 @@ erkit voice vids-export samples\kansai-voice\kansai-voice.storyboard.md
 erkit voice vids-import samples\kansai-voice\kansai-voice.storyboard.md $env:USERPROFILE\Downloads\kansai.mp4
 ```
 
-音の無い所で文ごとに分けます。できた `listen.html` を開き、文ごとに聞いて確かめます。
+音の無い所で文ごとに分けます。できた `listen.html` を開き、**全部の文を聞いて**確かめます。文の順番が入れ替わった音や読み違いは、キットでは見つけられず、印も付きません。
 
+- **文が抜けている・順番が違う**: Google Vids で作り直し、`--force` を付けて取り込み直します
 - **読み違い**: 下の「1 文だけ読み直す」
 - **文の頭や終わりが切れている・隣の文が混じっている**: `cuts.yaml` の秒を直し、`--cuts` にそのファイルを渡し、`--force` を付けて取り込み直します
+
+「文と声がずれているかもしれない」と出たら、確かめるまで動画は作れません。文が抜けていることが多いので、印の付いた文の前後だけでなく全部を聞きます。合っていると分かったら、`cuts.yaml` をそのまま `--cuts` に渡して取り込み直すと進めます（打つコマンドは画面に出ます）。
+
+```powershell
+erkit voice vids-import samples\kansai-voice\kansai-voice.storyboard.md $env:USERPROFILE\Downloads\kansai.mp4 --cuts $env:USERPROFILE\ExplainerReelKit\output\vids\kansai-voice\Kori\cuts.yaml --force
+```
 
 ### 5. 動画を作る
 
@@ -100,9 +109,9 @@ erkit voice vids-import samples\kansai-voice\kansai-voice.storyboard.md $env:USE
 ## AI に任せること
 
 - 台本を書き、`erkit check`・`erkit voice vids-export`・`erkit voice vids-import`・`erkit make` を呼ぶ
-- 取り込みの表示を読み、印の付いた文を人に伝える
+- 取り込みの表示を読み、印の付いた文を人に伝える。人が聞く前に `--cuts` で印を消さない
 
 ## 人がすること
 
 - 区分が `general` でよいかを決める
-- Google Vids の操作と、声を聞いての確かめ（読み・抑揚・文の切れ目）
+- Google Vids の操作と、全部の文を聞いての確かめ（抜け・順番・読み・抑揚・文の切れ目）
