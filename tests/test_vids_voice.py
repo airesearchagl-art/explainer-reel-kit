@@ -341,13 +341,13 @@ def test_marked_voice_goes_on_after_a_person_checked_it(tmp_path, no_network, ca
     path, root = _copy(tmp_path), ["--output-root", str(tmp_path / "out")]
     wav = _speech(tmp_path / "a.wav", _lines(path), gap=0.55, comma=0.5)
     assert erkit(["voice", "vids-import", str(path), str(wav), *root]) == 0
+    capsys.readouterr()
     assert erkit(["voice", "synth", str(path), *root]) == 2
+    shown = capsys.readouterr().err
     folder = vids.voice_dir(tmp_path / "out", "kansai-voice", "Kori")
     before = vids.load_voice(folder)
-    shown = vids.recheck_text(folder, before, "Kori", path).split("erkit ")[1].split()
-    shown[shown.index("a.wav")] = str(wav)   # 動画は保存した場所のパスにする
     capsys.readouterr()
-    assert erkit([a.strip("'\"") for a in shown]) == 0
+    assert _run_shown(shown, wav) == 0
     assert "かもしれない" not in capsys.readouterr().err
     after = vids.load_voice(folder)
     assert [c["source"] for c in after["sentences"]] == [c["source"] for c in before["sentences"]]
@@ -355,22 +355,126 @@ def test_marked_voice_goes_on_after_a_person_checked_it(tmp_path, no_network, ca
     assert erkit(["voice", "synth", str(path), *root]) == 0
 
 
+def _run_shown(message: str, source: Path) -> int:
+    """画面に出た取り込みのコマンドを、そのまま動かす（動画だけは、保存した場所のパスにする）。"""
+    line = message[message.index("erkit voice vids-import"):].strip().splitlines()[0]
+    argv = [a.replace("\0", " ") for a in re.sub(r"(['\"])(.*?)\1", lambda m: m.group(2).replace(" ", "\0"), line).split()[1:]]
+    return erkit([str(source) if a == source.name else a for a in argv])
+
+
 @needs_ffmpeg
-def test_reread_is_checked_too(tmp_path):
-    """一部の差し替え: ほかの文に印があるうちは受け付けない。差し替える音の抜けにも印が付き、全部の cuts.yaml は残る。"""
-    path = _copy(tmp_path)
-    doc, lines, out = sb.load_storyboard(path), _lines(path), tmp_path / "vids"
-    again = _speech(tmp_path / "again.wav", lines[2:3])
-    vids.import_audio(doc, _speech(tmp_path / "bad.wav", lines[:2] + lines[3:]), out, KORI)
-    with pytest.raises(InputError, match="文と声がずれているかもしれない"):
-        vids.import_audio(doc, again, out, KORI, numbers=[3])
-    vids.import_audio(doc, _speech(tmp_path / "all.wav", lines), out, KORI, force=True)
+@pytest.mark.parametrize("k", range(8))
+def test_rereading_only_the_marked_sentences_does_not_clear_the_rest(tmp_path, k):
+    """1 文抜けた音の、印の付いた文だけを読み直しても通さない（印の無い文もずれている）。"""
+    path, out = _copy(tmp_path), tmp_path / "vids"
+    doc, lines = sb.load_storyboard(path), _lines(path)
+    res = vids.import_audio(doc, _speech(tmp_path / "bad.wav", lines[:k] + lines[k + 1:]), out, KORI)
+    marked = [c["no"] for c in res.marked]
+    assert marked and len(marked) < 8 and all(c["doubt"] for c in res.voice["sentences"])
+    before = (out / vids.VOICE_FILENAME).read_bytes()
+    again = _speech(tmp_path / "again.wav", [lines[n - 1] for n in marked])
+    with pytest.raises(InputError, match="差し替えでは直りません。全部の文を Google Vids で作り直し、--force"):
+        vids.import_audio(doc, again, out, KORI, numbers=marked)
+    with pytest.raises(InputError, match="差し替えでは直りません"):   # 声を作る前、原稿を書き出すときにも止める
+        vids.export_script(doc, out, KORI, numbers=marked)
+    assert (out / vids.VOICE_FILENAME).read_bytes() == before
+    fixed = vids.import_audio(doc, _speech(tmp_path / "good.wav", lines), out, KORI, force=True)
+    assert not any(c["doubt"] for c in fixed.voice["sentences"])
+    vids.ready_voice(out, vids.storyboard_sentences(doc), "Kori", path)
+
+
+@needs_ffmpeg
+def test_marked_reread_has_a_way_out(tmp_path, capsys):
+    """一部の読み直しに印が付いたとき: 表示のコマンドか、その番号を全部含む音なら進める。足りなければ断る。全部の cuts.yaml は残る。"""
+    path, out = _copy(tmp_path), tmp_path / "v i d s"   # 空白のあるパスでも、表示のコマンドは動く
+    doc, lines = sb.load_storyboard(path), _lines(path)
+    sents = vids.storyboard_sentences(doc)
+
+    def part(name, numbers, **kw):
+        return _speech(tmp_path / name, [lines[n - 1] for n in numbers], **kw)
+
+    vids.import_audio(doc, _speech(tmp_path / "all.wav", lines), out, KORI)
     cuts = (out / vids.CUTS_FILENAME).read_bytes()
-    assert vids.import_audio(doc, again, out, KORI, numbers=[3]).marked == []
-    assert vids.import_audio(doc, again, out, KORI, numbers=[3, 5]).marked   # 2 文のつもりが 1 文しかない
-    with pytest.raises(InputError, match="--cuts .*cuts_読み直し.yaml.* --sentences 3,5"):
-        vids.ready_voice(out, vids.storyboard_sentences(doc), "Kori", path)
+    close = part("close.wav", [3, 5], gap=0.55, comma=0.5)
+    for way in ("shown", "remade", "more"):
+        assert vids.import_audio(doc, close, out, KORI, numbers=[3, 5]).marked
+        with pytest.raises(InputError, match="文と声がずれているかもしれない") as e:
+            vids.ready_voice(out, sents, "Kori", path)
+        with pytest.raises(InputError, match="（5 番）.*--sentences 3,5 で取り込みます"):
+            vids.import_audio(doc, part("three.wav", [3]), out, KORI, numbers=[3])
+        if way == "shown":
+            assert _run_shown(str(e.value), close) == 0
+        elif way == "remade":
+            vids.import_audio(doc, part("good.wav", [3, 5]), out, KORI, numbers=[3, 5])
+        else:
+            vids.import_audio(doc, part("more.wav", [3, 5, 6]), out, KORI, numbers=[3, 5, 6])
+        assert not any(c["doubt"] for c in vids.ready_voice(out, sents, "Kori", path)["sentences"])
+    assert vids.import_audio(doc, part("one.wav", [3]), out, KORI, numbers=[3, 5]).marked   # 2 文のつもりが 1 文しかない
     assert (out / vids.CUTS_FILENAME).read_bytes() == cuts
+
+
+@needs_ffmpeg
+def test_old_cuts_are_not_used_for_a_new_recording(tmp_path):
+    """作り直した音に前の cuts.yaml を当てると、ずれていても印が付かないので断る。"""
+    path, out = _copy(tmp_path), tmp_path / "vids"
+    doc, lines = sb.load_storyboard(path), _lines(path)
+    vids.import_audio(doc, _speech(tmp_path / "bad.wav", lines[1:]), out, KORI)
+    good = _speech(tmp_path / "good.wav", lines)
+    with pytest.raises(InputError, match="別の音から作った切れ目"):
+        vids.import_audio(doc, good, out, KORI, cuts=out / vids.CUTS_FILENAME, force=True)
+    vids.import_audio(doc, good, out, KORI, force=True)
+
+
+@needs_ffmpeg
+def test_changed_storyboard_with_the_old_recording(tmp_path):
+    """台本の文を直したのに前の音を取り込み直したら、その文に印を付ける。その文だけの読み直しで進める。"""
+    out = _imported(tmp_path, _copy(tmp_path))
+    path = _copy(tmp_path, ("いつもの声でいくで。", "いつもの声で、いくで。"))
+    doc, sents = sb.load_storyboard(path), vids.storyboard_sentences(sb.load_storyboard(path))
+    res = vids.import_audio(doc, tmp_path / "all.wav", out, KORI, cuts=out / vids.CUTS_FILENAME, force=True)
+    assert [(c["no"], c["marks"]) for c in res.voice["sentences"] if c["doubt"]] == [(5, ["同じ音なのに、台本の文が変わっている"])]
+    with pytest.raises(InputError, match="5 番"):
+        vids.ready_voice(out, sents, "Kori", path)
+    vids.import_audio(doc, _speech(tmp_path / "five.wav", [sents[4].text]), out, KORI, numbers=[5])
+    vids.ready_voice(out, sents, "Kori", path)
+
+
+@needs_ffmpeg
+def test_changed_storyboard_while_the_voice_is_doubtful(tmp_path):
+    """確かめていない音があるまま台本を直したら、読み直しの原稿に、確かめていない文も入れる。"""
+    path, out = _copy(tmp_path), tmp_path / "vids"
+    lines = _lines(path)
+    vids.import_audio(sb.load_storyboard(path), _speech(tmp_path / "bad.wav", lines[:3] + lines[4:]), out, KORI)
+    path = _copy(tmp_path, ("いつもの声でいくで。", "いつもの声で、いくで。"))
+    doc = sb.load_storyboard(path)
+    assert vids.export_script(doc, out, KORI).reread_numbers == list(range(1, 9))
+    vids.import_audio(doc, _speech(tmp_path / "new.wav", _lines(path)), out, KORI, numbers=range(1, 9))
+    vids.ready_voice(out, vids.storyboard_sentences(doc), "Kori", path)
+
+
+@needs_ffmpeg
+def test_removed_sentence_keeps_the_other_recordings(tmp_path):
+    path = _copy(tmp_path)
+    out, before = _imported(tmp_path, path), _lines(path)
+    path = _copy(tmp_path, ("ひとつだけ、約束があるねん。", ""))
+    sents = vids.storyboard_sentences(sb.load_storyboard(path))
+    voice = vids.ready_voice(out, sents, "Kori", path)
+    assert [c["text"] for c in voice["sentences"]] == before[:5] + before[6:]
+    assert [c["no"] for c in voice["sentences"]] == list(range(1, 8))
+    assert len(_synth(path, out, tmp_path / "n")["items"]) > 1
+
+
+@needs_ffmpeg
+def test_other_voice_and_broken_record(tmp_path):
+    path = _copy(tmp_path)
+    doc, out = sb.load_storyboard(path), _imported(tmp_path, path)
+    with pytest.raises(InputError, match="Romy の文を混ぜられません"):
+        vids.import_audio(doc, tmp_path / "all.wav", out, vids.VidsSettings("Romy", 1.15), numbers=[1])
+    (out / vids.VOICE_FILENAME).write_text("{}", encoding="utf-8")
+    with pytest.raises(InputError, match="記録の形が違います"):
+        vids.import_audio(doc, tmp_path / "all.wav", out, KORI, numbers=[1])
+    vids.import_audio(doc, tmp_path / "all.wav", out, KORI, force=True)   # 全部なら、壊れた記録があっても取り込める
+    vids.ready_voice(out, vids.storyboard_sentences(doc), "Kori", path)
 
 
 # ------------------------------------------------------------------ 場面ごとの WAV

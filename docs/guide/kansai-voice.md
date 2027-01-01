@@ -81,6 +81,8 @@ erkit voice vids-import samples\kansai-voice\kansai-voice.storyboard.md $env:USE
 erkit voice vids-import samples\kansai-voice\kansai-voice.storyboard.md $env:USERPROFILE\Downloads\kansai.mp4 --cuts $env:USERPROFILE\ExplainerReelKit\output\vids\kansai-voice\Kori\cuts.yaml --force
 ```
 
+文が抜けていたら、**全部の文を**作り直し、`--cuts` を付けずに `--force` で取り込みます。印の付いた文だけを読み直しても、印の無い文がずれたまま残るので、キットが断ります。作り直した音に前の `cuts.yaml` は使えません。
+
 ### 5. 動画を作る
 
 ```powershell
@@ -101,6 +103,9 @@ erkit voice vids-import samples\kansai-voice\kansai-voice.storyboard.md $env:USE
 ```
 
 文は変えずに読み直したいだけなら、2 で `--sentences 7` を付けます。
+
+- 読み直せるのは、前に取り込んだ音を確かめ終えた後です。「文と声がずれているかもしれない」が残っている間は、先に上の 4 を済ませます。そのまま台本を直したときは、2 で、確かめていない文も原稿に入ります
+- 読み直した音に「文と声がずれているかもしれない」と出たら、読み直した文を全部聞きます。合っていれば、画面に出たコマンド（`cuts_読み直し.yaml` を使う）で進めます。違っていれば、同じ番号を全部作り直して、もう一度取り込みます
 
 ## 公開するとき
 
