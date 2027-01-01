@@ -35,3 +35,14 @@ erkit make samples/window-condensation/window-condensation.storyboard.md
 ```
 
 撮影のシーンが無いので `--serve` は要りません。最後の `erkit make` は MP4 まで作ります（Windows ＋ PowerPoint、AivisSpeech を起動しておく）。
+
+## SNS 版（縦長・約 30 秒）
+
+`window-condensation-sns.storyboard.md` は、同じ題材を縦長（1080×1920）の短い動画にした例です。問い → 見えていないもの → 変わる瞬間 → できること → 答えと本編への案内。
+絵は、Python の場面コード（`scenes/window-condensation-sns/index.py`。窓・水滴・断面を図形で描く）と部品の指定（`scenes.yaml`。カード 2 枚）で描き、画像ファイルは使いません。
+
+```bash
+erkit make samples/window-condensation/window-condensation-sns.storyboard.md
+```
+
+PowerPoint もブラウザも要りません（AivisSpeech と ffmpeg は要る）。配置の決まりは [docs/design/interactive.md](../../docs/design/interactive.md) の「縦長」。

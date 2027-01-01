@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 
 from .. import motion as mo
+from ..canvas import canvas
 from ..engine import (AMBER, LINE, PANEL, PILL_FILL, TAG_STYLE, TEXT, TEXT2, TEXT3, Frame, LayoutError, tag_size,
                       tw, wrap_text)
 from .base import COLOR, DIM, ITEM_CUE, KEEP, LINES, SHOW, SIZE, Part, check_icon, color, grid
@@ -12,6 +13,16 @@ from .base import COLOR, DIM, ITEM_CUE, KEEP, LINES, SHOW, SIZE, Part, check_ico
 ENTER = ("stagger", "slidein", "fade-in", "cut", "fade")
 EMPHASIS = ("roomhighlight", "fill", "underline", "none")
 TAGS = {"type": "array", "items": {"enum": list(TAG_STYLE)}, "description": "区分の札（engine の TAG_STYLE）"}
+
+
+def _default_columns(n: int) -> int:
+    """columns を書かないときの列の数: 横長は項目の数（最大 4）、縦長は 1（縦に積む）。"""
+    return 1 if canvas().tall else min(n, 4)
+
+
+def _default_size() -> tuple[int, int]:
+    """(カードの高さ, カードの間) の既定。"""
+    return (170, 28) if canvas().tall else (220, 48)
 
 
 def _rows(v, weight: str, size: int, maxw: float) -> list[str]:
@@ -44,10 +55,10 @@ class Cards(Part):
                                checks={"type": "array", "items": {
                                    "type": "object", "additionalProperties": False, "required": ["text"],
                                    "properties": dict(ITEM_CUE, text=LINES)}})}},
-        "columns": {"type": "integer", "minimum": 1, "maximum": 6, "description": "列の数（既定は項目の数、最大 4）"},
-        "gap": {"type": "number", "minimum": 0, "description": "カードの間（px、既定 48）"},
+        "columns": {"type": "integer", "minimum": 1, "maximum": 6, "description": "列の数（既定は項目の数、最大 4。縦長は 1）"},
+        "gap": {"type": "number", "minimum": 0, "description": "カードの間（px、既定 48。縦長は 28）"},
         "row_gap": {"type": "number", "minimum": 0, "description": "行の間（px、既定 gap）"},
-        "height": {"type": "number", "minimum": 40, "description": "カードの高さ（px、既定 220）"},
+        "height": {"type": "number", "minimum": 40, "description": "カードの高さ（px、既定 220。縦長は 170）"},
         "numbered": {"type": "boolean", "description": "左上に番号の丸（1 から）"},
         "arrows": {"type": "boolean", "description": "カードの間に矢印（横に並べたとき）"},
         "arrow_color": COLOR,
@@ -69,10 +80,10 @@ class Cards(Part):
     @classmethod
     def natural_height(cls, spec):
         n = len(spec.get("items") or [])
-        cols = min(spec.get("columns", min(n, 4)), max(1, n))
+        cols = min(spec.get("columns", _default_columns(n)), max(1, n))
         rows = max(1, math.ceil(n / max(1, cols)))
-        h = spec.get("height", 220)
-        gap = spec.get("row_gap", spec.get("gap", 48))
+        h = spec.get("height", _default_size()[0])
+        gap = spec.get("row_gap", spec.get("gap", _default_size()[1]))
         total = rows * h + (rows - 1) * gap
         if spec.get("bracket"):
             total += 26 + 34 + (60 if spec["bracket"].get("sub") else 0) + 40
@@ -80,8 +91,8 @@ class Cards(Part):
 
     def build(self):
         n = len(self.items)
-        self.cols = min(self.spec.get("columns", min(n, 4)), n)
-        gap = self.spec.get("gap", 48)
+        self.cols = min(self.spec.get("columns", _default_columns(n)), n)
+        gap = self.spec.get("gap", _default_size()[1])
         rows = math.ceil(n / self.cols)
         row_gap = self.spec.get("row_gap", gap)
         h = self.spec.get("height")
@@ -91,7 +102,7 @@ class Cards(Part):
                 bh = (26 + 34 + (60 if b.get("sub") else 0) + 40) if b else 0
                 h = (self.h - bh - (rows - 1) * row_gap) / rows
             else:
-                h = 220
+                h = _default_size()[0]
         self.gap = gap
         self.boxes = grid(n, self.cols, (self.x, self.y, self.w, self.h), gap, row_gap, h)
         self.title_size = self.spec.get("title_size", 36)
@@ -126,14 +137,18 @@ class Cards(Part):
         x, y, w, h = box
         pad = self.spec.get("pad", 24)
         f.rr(x, y, w, h, r=16, fill=PANEL, outline=LINE, ow=2, a=a)
-        inner = w - 2 * pad
+        left = x + pad                            # 文の左端
         top = y + pad
         num = it.get("badge", i + 1 if self.spec.get("numbered") else None)
-        if num:
+        if num and canvas().tall and w > h:       # 縦長の横に広いカードは、番号を文の左に置く
+            f.badge(num, x + pad + 30, y + pad + 32, a=a, dia=60)
+            left += 60 + 24
+        elif num:
             dia = 52 if self.title_size >= 44 else 48
             f.badge(num, x + 26 + dia / 2, y + 28 + dia / 2, a=a, dia=dia)
             top = y + 28 + dia + 16
-        tx = x + pad
+        inner = x + w - pad - left
+        tx = left
         if it.get("tags"):
             tsize = min(30, self.title_size)
             for kind in it["tags"]:
@@ -173,7 +188,7 @@ class Cards(Part):
         yy = top
         first = True
         for (rows, size, col, weight, lh, mul, mark), hh in zip(blocks, heights):
-            x0 = tx if first and it.get("tags") and mark != "label" else x + pad
+            x0 = tx if first and it.get("tags") and mark != "label" else left
             if mark == "check":
                 check_icon(f, x0 + 18, yy + size * 0.55, a=a * mul, dia=30)
                 _text_rows(f, rows, x0 + 48, yy, x + w - pad - x0 - 48, size, col, weight, a * mul, lh)

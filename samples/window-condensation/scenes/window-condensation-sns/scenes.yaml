@@ -1,0 +1,17 @@
+# 縦長の場面の指定。部品は縦に積まれ、文字は 720×1280 の目盛りで書く（docs/design/interactive.md の「縦長」）
+version: 1
+scenes:
+  s03:
+    parts:
+      - type: header
+        title: 今日から 2 つで減らす
+      - type: cards
+        height: 270
+        title_size: 56
+        body_size: 38
+        pad: 36
+        numbered: true
+        keep: true                 # 読み終えたカードも明るいまま（音なしでも 2 つが並んで見える）
+        items:
+          - {title: 換気する, body: 湿気を外へ出す, at: 換気で}
+          - {title: 窓を冷やさない, body: 内窓や、断熱の窓で, at: 窓を}

@@ -377,11 +377,13 @@ def interactive_layout(timeline_path: Path, size: tuple[int, int]) -> tuple[dict
     """
     from PIL import Image
 
+    from ..interactive.canvas import canvas_of_size
     from ..interactive.scenes import IMAGE_FADE, fit_box
 
     tl = json.loads(Path(timeline_path).read_text(encoding="utf-8"))
     fps = float(tl["fps"])
-    sx, sy = size[0] / tl["width"], size[1] / tl["height"]
+    cv = canvas_of_size(tl["width"], tl["height"])
+    sx, sy = size[0] / cv.w, size[1] / cv.h
     times, rects = {}, {}
     for sc in tl["scenes"]:
         start, end = int(sc["start_frame"]), int(sc["end_frame"])
@@ -392,7 +394,7 @@ def interactive_layout(timeline_path: Path, size: tuple[int, int]) -> tuple[dict
             p = Path(img) if Path(img).is_absolute() else Path(timeline_path).parent / img
             if p.is_file():
                 with Image.open(p) as im:
-                    x, y, w, h = fit_box(*im.size)
+                    x, y, w, h = fit_box(*im.size, cv.image_box)
                 rects[sc["id"]] = (int(round(x * sx)), int(round(y * sy)), int(round(w * sx)), int(round(h * sy)))
     return times, rects
 

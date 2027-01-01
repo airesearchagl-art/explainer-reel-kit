@@ -3,7 +3,7 @@
 
 画像の座標（注釈の位置）は、元の画像の画素で書く（切り抜き crop を書いたときも元の画像の画素）。
 
-来歴ラベル（実キャプチャ／途中成果／説明用再構成図）は、画像ごとに右下の外へ必ず出す（消す項目は無い）:
+来歴ラベル（実キャプチャ／途中成果／説明用再構成図）は、画像ごとに右下（縦長では左下）の外へ必ず出す（消す項目は無い）:
 
 - 台本の画像（中間データの場面の画像と同じファイル。中身が同じなら別の場所の複製も）: 台本の ``image.label``。
   部品の ``label`` に違う値を書くと誤り
@@ -17,6 +17,7 @@ import hashlib
 from pathlib import Path
 
 from .. import motion as mo
+from ..canvas import canvas
 from ..engine import (AMBER, LINE, PANEL, PAPER, TEXT, TEXT2, Frame, LayoutError, asset_path, asset_size, tw,
                       with_alpha)
 from .base import COLOR, DIM, ITEM_CUE, KEEP, LINES, SHOW, Part, check_icon, color
@@ -67,9 +68,11 @@ def image_label(ctx, item: dict, where: str) -> str:
     return given or DEFAULT_LABEL
 
 
-def draw_label(f: Frame, label: str, right: float, top: float, a: float = 1.0) -> None:
-    """来歴ラベル（既定の場面と同じ見た目: 小さく、控えめな色、右寄せ）。"""
-
+def draw_label(f: Frame, label: str, left: float, right: float, top: float, a: float = 1.0) -> None:
+    """来歴ラベル（既定の場面と同じ見た目: 小さく、控えめな色）。画像の右端で右寄せ、縦長では左端で左寄せ。"""
+    if canvas().tall:   # 右の端は、投稿のアプリのボタンが重なる
+        f.text(label, left, top, size=LABEL_SIZE, color=LABEL_COLOR, a=a)
+        return
     f.text(label, right, top, size=LABEL_SIZE, color=LABEL_COLOR, a=a, anchor="r")
 
 IMG_PROPS = {
@@ -80,7 +83,7 @@ IMG_PROPS = {
              "description": "細線の太らせ方（engine.img の mode。既定 auto）"},
     "paper": {"type": "boolean", "description": "明るい紙の面に載せる（図面）"},
     "caption": {"type": "string"},
-    "label": {"enum": LABELS, "description": "来歴ラベル（画像の右下の外に必ず出る）。台本の画像なら台本の image.label が使われ、"
+    "label": {"enum": LABELS, "description": "来歴ラベル（画像の右下の外に必ず出る。縦長は左下）。台本の画像なら台本の image.label が使われ、"
                                              "違う値は誤り。それ以外の静止画は書かなければ 説明用再構成図"},
 }
 ANNOT = {
@@ -127,6 +130,10 @@ class Image_(Part):
     ITEMS = "images"
     HEIGHT = 600
 
+    @classmethod
+    def natural_height(cls, spec):
+        return spec.get("height", 580 if canvas().tall else cls.HEIGHT)
+
     def build(self):
         n = len(self.items)
         gap = self.spec.get("gap", 24)
@@ -165,6 +172,10 @@ class Image_(Part):
                 raise LayoutError(f"{self.ctx.where}.annotations[{k}]: {an['shape']} は xy を書きます")
             c = self.ctx.cue(an, f".annotations[{k}]") if ("at" in an or "sentence" in an) else self.cue
             end = self.ctx.cue(an["until"], f".annotations[{k}].until").t if "until" in an else None
+            if canvas().tall and an["shape"] in ("box", "label") and an.get("text"):   # 幅が狭いので、長すぎれば描く前に止める
+                size, edge = (28, 32) if an["shape"] == "label" else (26, 0)
+                if tw(an["text"], "B", size) + edge > self.w:
+                    raise LayoutError(f"{self.ctx.where}.annotations[{k}]: 注記が枠の幅に入りません（短くする）: {an['text']}")
             self.notes.append((an, c, end))
 
     def to_screen(self, idx: int, px: float, py: float) -> tuple[float, float]:
@@ -217,7 +228,8 @@ class Image_(Part):
             self._img(f, t, i, a)
             cell = self.cells[i]
             x, y, w, h, _, _ = self.places[i]
-            draw_label(f, self.labels[i], x + w, y + h + LABEL_GAP, a=a)   # 来歴ラベル（消せない）
+            below = cell[1] + cell[3] if canvas().tall and it.get("paper") else y + h   # 縦長は紙の面の余りが広いので、面の下に
+            draw_label(f, self.labels[i], x, x + w, below + LABEL_GAP, a=a)   # 来歴ラベル（消せない）
             if it.get("caption"):
                 f.text(it["caption"], cell[0], cell[1] + cell[3] + LABEL_ROW + 12, size=26, color=TEXT2, a=a,
                        maxw=cell[2])
@@ -225,6 +237,21 @@ class Image_(Part):
                 self.emphasize(f, t, i, cell, a, r=8)
         for an, c, end in self.notes:
             self._note(f, t, an, c, end, live)
+
+    def _fit_note(self, cx, cy, dx, dy, lx, wd):
+        """縦長: 札が枠の外へ出るなら内側へ寄せ、線の先も寄せた札に合わせる。戻り値 (札の左端, 線の先 x, y, 札の dy)。
+
+        寄せなくてよい札は、横長と同じ位置・同じ線のまま。
+        """
+        fit_x = max(self.x, min(lx, self.x + self.w - wd))
+        if fit_x == lx:
+            return lx, cx + dx, cy + dy, dy
+        if cx < fit_x - 16 or cx > fit_x + wd + 16:         # 札は点の横: 線は近い方の側面へ
+            return fit_x, fit_x - 8 if cx < fit_x else fit_x + wd + 8, cy + dy, dy
+        if abs(dy) < 60:                                    # 札は点の上か下。近すぎると点を隠すので離す
+            dy = 60 if dy > 0 else -60
+        tx = max(fit_x + 16, min(cx, fit_x + wd - 16))
+        return fit_x, tx, cy + dy + (24 if dy < 0 else -24), dy
 
     def _note(self, f, t, an, c, end, live):
         idx = an.get("image", 1) - 1
@@ -241,6 +268,8 @@ class Image_(Part):
             a = mo.MOTIONS["roomhighlight"].progress(t, c.t, speed=self.speed) * fade * live
             f.rr(x0, y0, x1 - x0, y1 - y0, r=6, fill=with_alpha(AMBER, 0.22), outline=AMBER, ow=3, a=a)
             if an.get("text"):
+                if canvas().tall:   # 枠が右寄りでも、文が画面の外へ出ないように寄せる
+                    x0 = max(self.x, min(x0, self.x + self.w - tw(an["text"], "B", 26)))
                 f.text(an["text"], x0, y1 + 8, size=26, color=AMBER, w="B", a=a)
         elif shape == "circle":
             cx, cy = self.to_screen(idx, *an["xy"])
@@ -258,13 +287,17 @@ class Image_(Part):
             p_lab = mo.sub_progress(m, "label", t, c.t, self.speed)
             a = fade * live
             f.circ(cx, cy, 14, fill=AMBER, a=a * p_dot)
-            ex, ey = cx + dx * p_line, cy + dy * p_line
+            wd = tw(an["text"], "B", 28) + 32 if an.get("text") else 0
+            lx = cx + dx + (8 if dx >= 0 else -wd - 8)      # 札の左端
+            tx, ty = cx + dx, cy + dy                       # 線の先
+            if wd and canvas().tall:
+                lx, tx, ty, dy = self._fit_note(cx, cy, dx, dy, lx, wd)
+            ex, ey = cx + (tx - cx) * p_line, cy + (ty - cy) * p_line
             if p_line > 0:
                 f.path([(cx, cy), (ex, ey)], color=AMBER, width=3, a=a)
             if p_lab > 0 and an.get("text"):
                 s = an["text"]
-                wd = tw(s, "B", 28) + 32
-                lx = cx + dx + (8 if dx >= 0 else -wd - 8) + m.params["parts"]["label"]["dx"] * (1 - p_lab)
+                lx += m.params["parts"]["label"]["dx"] * (1 - p_lab)
                 f.rr(lx, cy + dy - 24, wd, 48, r=10, fill="#ffffffe0", outline=AMBER, ow=2, a=a * p_lab)
                 f.text(s, lx + 16, cy + dy - 14, size=28, color="#1c2b3a", w="B", a=a * p_lab)
 
@@ -272,7 +305,7 @@ class Image_(Part):
 class Compare(Part):
     TYPE = "compare"
     TITLE = "比較の左右"
-    DOC = ("左右 2 つの面に、題・本文・要点・結論（verdict）・画像を並べて比べる。既定は左右から滑り込む（見本帳 21 slidein）。"
+    DOC = ("左右（縦長では上下）2 つの面に、題・本文・要点・結論（verdict）・画像を並べて比べる。既定は左右から滑り込む（見本帳 21 slidein）。"
            "両方に画像があれば、見本帳 11 beforeafter（つまみが動いて 2 枚を見比べる）も使える")
     SIDE = {"type": "object", "additionalProperties": False,
             "properties": dict(ITEM_CUE, title={"type": "string"}, body=LINES,
@@ -290,12 +323,21 @@ class Compare(Part):
     DEFAULTS = {"motion": "slidein", "emphasis": "roomhighlight"}
     HEIGHT = 420
 
+    @classmethod
+    def natural_height(cls, spec):
+        return spec.get("height", 580 if canvas().tall else cls.HEIGHT)
+
     def build(self):
         sp = self.spec
         self._items([sp["left"], sp["right"]], ["left", "right"])
         gap = sp.get("gap", 48)
-        cw = (self.w - gap) / 2
-        self.boxes = [(self.x, self.y, cw, self.h), (self.x + cw + gap, self.y, cw, self.h)]
+        if canvas().tall:   # 上下に並べる（left が上）
+            gap = sp.get("gap", 28)
+            ch = (self.h - gap) / 2
+            self.boxes = [(self.x, self.y, self.w, ch), (self.x, self.y + ch + gap, self.w, ch)]
+        else:
+            cw = (self.w - gap) / 2
+            self.boxes = [(self.x, self.y, cw, self.h), (self.x + cw + gap, self.y, cw, self.h)]
         if self.enter is not None and self.enter.id == "beforeafter":
             if not (sp["left"].get("image") and sp["right"].get("image")):
                 raise LayoutError(f"{self.ctx.where}: beforeafter は左右の両方に image を書きます")
@@ -321,7 +363,7 @@ class Compare(Part):
             if img.get("paper"):
                 f.rr(x + 32, yy, w - 64, ih, r=8, fill=PAPER, a=a)
             f.img(img["src"], ix, iy, int(iw), int(ihh), crop=tuple(crop) if crop else None, mode=img.get("mode", "auto"), a=a)
-            draw_label(f, self.labels["left" if i == 0 else "right"], ix + iw, iy + ihh + LABEL_GAP, a=a)
+            draw_label(f, self.labels["left" if i == 0 else "right"], ix, ix + iw, iy + ihh + LABEL_GAP, a=a)
             yy += ih + 20 + LABEL_ROW
         if side.get("body"):
             rows = self.lines(f, side["body"], x + 32, yy, w - 64, max(30, y + h - yy - 24), size=30, color_=TEXT2,
@@ -380,11 +422,13 @@ class Compare(Part):
                 c2 = (crop[0] + int(cw_ * frac), crop[1], crop[2], crop[3])
                 if c2[2] - c2[0] >= 2:
                     f.img(img["src"], split, iy, max(1, int(ix + iw - split)), int(ih), crop=c2, mode=img.get("mode", "auto"), a=a)
-        # 来歴ラベル: 左の画像は左下、右の画像は右下（同じなら右下に 1 つ）
+        # 来歴ラベル: 左の画像は左下、右の画像は右下（同じなら右下に 1 つ。縦長は左下）
         ll, rl = self.labels["left"], self.labels["right"]
-        if ll != rl:
+        if ll != rl and canvas().tall:   # 縦長は左下に並べて書く
+            rl = f"左 {ll}／右 {rl}"
+        elif ll != rl:
             f.text(ll, ix, iy + ih + LABEL_GAP, size=LABEL_SIZE, color=LABEL_COLOR, a=a)
-        draw_label(f, rl, ix + iw, iy + ih + LABEL_GAP, a=a)
+        draw_label(f, rl, ix, ix + iw, iy + ih + LABEL_GAP, a=a)
         f.rr(split - 2, iy, 4, ih, r=2, fill="#ffffff", a=a)
         f.circ(split, iy + ih / 2, 44, fill="#ffffff", outline=LINE, ow=2, a=a)
         for side, ax in ((sp["left"], ix + 24), (sp["right"], ix + iw - 24)):

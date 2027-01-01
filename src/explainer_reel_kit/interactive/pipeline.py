@@ -64,6 +64,16 @@ def resolve_render_mode(command: str | None, doc: Mapping[str, Any]) -> tuple[st
     return DEFAULT_RENDER_MODE, "default"
 
 
+def set_storyboard_canvas(doc: Mapping[str, Any]) -> None:
+    """台本の ``reel.aspect`` の画面の形にする（省略は横長）。知らない値は InteractiveError（exit_code 2）。"""
+    from . import canvas, engine
+
+    try:
+        engine.set_canvas(canvas.canvas_for((doc.get("reel") or {}).get("aspect")))
+    except ValueError as e:
+        raise InteractiveError("aspect", str(e), 2) from e
+
+
 # ---------------------------------------------------------------- 置き場
 
 @dataclass(frozen=True)
@@ -185,12 +195,13 @@ def precheck_scenes(storyboard: Path, doc: Mapping[str, Any], scenes_dir: Path |
     戻り値は run.json の ``stages`` に残す記録（status: ok / skipped、scenes_dir、scenes、parts など）。
     """
     from ..narration.adapter import slide_ids
-    from . import precheck
+    from . import engine, precheck
     from .engine import LayoutError
     from .scenes import SceneError
     from .spec import SpecError
 
     d = scenes_dir_for(storyboard, doc, scenes_dir)
+    set_storyboard_canvas(doc)
     try:
         info = precheck.check_before_synthesis(dict(doc), slide_ids(doc), narration_texts(doc), d,
                                                asset_roots=asset_roots(storyboard))
@@ -200,6 +211,8 @@ def precheck_scenes(storyboard: Path, doc: Mapping[str, Any], scenes_dir: Path |
         raise InteractiveError("scenes", f"場面の組み立ての誤り（合成の前に止めました）: {e}", 2) from e
     except SceneError as e:
         raise InteractiveError("scenes", f"場面コードを読み込めません（合成の前に止めました）: {e}", 1) from e
+    finally:
+        engine.set_canvas(None)
     info["scenes_dir"] = str(d) if d else None
     if info["status"] == "ok":
         shadow = f"、Python が先の場面 {', '.join(info['shadowed_by_python'])}" if info["shadowed_by_python"] else ""
@@ -268,6 +281,7 @@ def render_storyboard(storyboard: Path, doc: Mapping[str, Any], out_dir: Path, s
     from . import audio as iaudio
     from . import convert as iconv
     from . import render as irender
+    from . import engine
     from . import sync as isync
     from .engine import LayoutError
     from .scenes import SceneError
@@ -281,6 +295,7 @@ def render_storyboard(storyboard: Path, doc: Mapping[str, Any], out_dir: Path, s
         raise InteractiveError("interactive", f"無音 MP4 が既にあります（--force で描き直す）: {paths.silent_mp4}")
     sdir = scenes_dir_for(storyboard, doc, scenes_dir)
     ids = slide_ids(doc)
+    set_storyboard_canvas(doc)   # 字幕の折り方・拡大の範囲も画面の形で変わる
     try:
         if timings is None:
             timings = read_slide_timings(paths.pptx, ids)
@@ -328,9 +343,8 @@ def render_storyboard(storyboard: Path, doc: Mapping[str, Any], out_dir: Path, s
             subprocess.SubprocessError) as e:
         raise InteractiveError("interactive", str(e)) from e
     finally:
-        from . import engine
-
         engine.set_asset_roots([])
+        engine.set_canvas(None)
     rec["srt"] = str(paths.srt)
     return {"timeline": str(paths.render_timeline), "pauses": str(paths.pauses), "srt": str(paths.srt),
             "silent_mp4": str(paths.silent_mp4), "scenes_dir": str(sdir) if sdir else None,
@@ -385,6 +399,7 @@ def verify_storyboard(out_dir: Path, stem: str, scenes_dir: Path | None = None, 
         return {"status": "failed", "ok": False, "error": str(e), "failed": ["verify"]}
     finally:
         engine.set_asset_roots([])
+        engine.set_canvas(None)
     failed = [k for k in VERIFY_KEYS if (d.get(k) or {}).get("ok") is False]
     return {"status": "ok" if d.get("ok") else "needs_review", "ok": bool(d.get("ok")), "failed": failed,
             "config": str(cfg_path) if cfg_path else None, "result": str(paths.checks / "verify.json"),

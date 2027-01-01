@@ -13,7 +13,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-from .engine import FPS, H, W
+from .canvas import LANDSCAPE
+from .engine import FPS
 
 SENTENCES = ["一つ目の文です。ここで最初の項目を読みます。", "二つ目の文です。次の項目に移ります。",
              "三つ目の文では、数値を読みます。", "四つ目の文で、まとめの一言を読みます。"]
@@ -105,7 +106,7 @@ def _timeline(types: list[str]) -> dict:
             t += 2.1
         t += 1.0
         scenes.append({"id": sid, "title": sid, "start_frame": f0, "end_frame": int(round(t * FPS))})
-    return {"format": "explainer-reel/render-timeline@1", "fps": FPS, "width": W, "height": H,
+    return {"format": "explainer-reel/render-timeline@1", "fps": FPS, "width": LANDSCAPE.w, "height": LANDSCAPE.h,
             "total_frames": scenes[-1]["end_frame"], "scenes": scenes, "sentences": sents, "cues": []}
 
 

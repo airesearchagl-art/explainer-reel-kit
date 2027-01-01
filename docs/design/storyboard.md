@@ -1,8 +1,8 @@
-# 台本の仕様（スキーマ kit-1.2.0）
+# 台本の仕様（スキーマ kit-1.3.0）
 
 台本はキットのすべての段（説明図・撮影・ナレーション・スライド・書き出し）が共有する**唯一の約束事**です。
 スキーマの正本は [`src/explainer_reel_kit/data/schema/storyboard.schema.json`](../../src/explainer_reel_kit/data/schema/storyboard.schema.json)。
-書き方は [テンプレート](../../src/explainer_reel_kit/data/templates/storyboard.md) を見てください。一般の解説は [解説のひな形](../../src/explainer_reel_kit/data/templates/explainer.storyboard.md)（下の「kind: explainer」）。
+書き方は [テンプレート](../../src/explainer_reel_kit/data/templates/storyboard.md) を見てください。一般の解説は [解説のひな形](../../src/explainer_reel_kit/data/templates/explainer.storyboard.md)（下の「kind: explainer」）、縦長の短い動画は [SNS 版のひな形](../../src/explainer_reel_kit/data/templates/sns.storyboard.md)。
 
 ## 構成
 
@@ -21,12 +21,12 @@ Markdown で書くときは、先頭の `---` で囲んだ部分が `reel`、`##
 
 | 項目 | 値 |
 |---|---|
-| `schema_version` | 新しく書く台本は `kit-1.2.0`。`1.0.0` / `1.1.0` / `kit-1.0.0` / `kit-1.1.0` の台本もそのまま読める |
+| `schema_version` | 新しく書く台本は `kit-1.3.0`。`1.0.0` / `1.1.0` / `kit-1.0.0` / `kit-1.1.0` / `kit-1.2.0` の台本もそのまま読める |
 | `audience` | 見る人。`A` 初めての人 / `B` よく使う人・詳しい人 / `C` 専門家・作る人 |
 | `kind` | `tool_intro`（ツールの紹介）/ `work_manual`（作業の手順）/ `explainer`（一般の解説。`kit-1.1.0` から） |
 | `confidentiality` | 社外秘の区分（下の節） |
 | `render_mode` | 映像の作り方。`slides`（PowerPoint で書き出す。今までの経路）/ `interactive`（場面の指定で 1 フレームずつ描き、字幕を付ける。PowerPoint を使わない）。省略は `slides`。`erkit make --render-mode` が台本より優先。`kit-1.2.0` から |
-| `aspect` | `"16:9"`（いまはこれだけ。引用符で囲む） |
+| `aspect` | 画面の形。`"16:9"`（横長 1920×1080。省略はこれ）/ `"9:16"`（縦長 1080×1920。`kit-1.3.0` から、`render_mode: interactive` だけ）。引用符で囲む。配置は [interactive.md](interactive.md) の「縦長」 |
 | `output_name` | .pptx / .mp4 のファイル名（拡張子なし） |
 | `voice` | 任意。`engine`（いまは `aivisspeech`）、`speaker`（声）、`speed`、`volume` |
 
@@ -40,7 +40,7 @@ Markdown で書くときは、先頭の `---` で囲んだ部分が `reel`、`##
 - **書いていなければ `confidential`** として扱います（安全側）。`1.0.0` の台本、`General` のような書き間違いも `confidential` です
 - 区分を読むのは `explainer_reel_kit.storyboard.confidentiality()` だけです。ほかの段はこの関数で区分を読みます
 - `confidential` のとき、キットは AI への送信・撮影の URL・音声合成エンジンを、この PC の中だけに限ります（各段で実装）
-- `1.1.0` / `kit-1.0.0` / `kit-1.1.0` / `kit-1.2.0` で区分が未記入なら、検証は警告を出します（`--strict` のときは不合格）。`1.0.0` の台本には区分を書けません（書くなら版を上げる）
+- `1.1.0` / `kit-1.0.0` / `kit-1.1.0` / `kit-1.2.0` / `kit-1.3.0` で区分が未記入なら、検証は警告を出します（`--strict` のときは不合格）。`1.0.0` の台本には区分を書けません（書くなら版を上げる）
 
 ## 画像（image）と撮影の指示（capture）
 
@@ -107,6 +107,7 @@ JSON の台本では、その場所の `subtitles` に `[{"paragraph": 段落の
 | `[schema]` | スキーマ違反（必須の欠落・型・列挙・capture と source の不一致） | 不合格 |
 | `[kit]` | キットで使えないもの（SketchUp・カタログ） | 不合格 |
 | `[version]` | kit-1.0.0 の項目を 1.0.0 / 1.1.0 の台本で使っている、`kind: explainer` を kit-1.1.0 より前の版で使っている、`render_mode`・`subtitles`・`slot_sec` を kit-1.2.0 より前の版で使っている | 不合格 |
+| `[aspect]` | 縦長（`aspect: "9:16"`）なのに `render_mode: interactive` が無い（PowerPoint のスライドは横長のため） | 不合格 |
 | `[subtitles]` | 字幕の別表記の段落の番号が原稿に無い・重複 | 不合格 |
 | `[recipe]` | 存在しないレシピ名 | 不合格 |
 | `[scenes]` | シーンが 0 件 | 不合格 |
@@ -133,4 +134,5 @@ JSON の台本では、その場所の `subtitles` に `[{"paragraph": 段落の
 - 列挙値の追加・任意の項目の追加はマイナー（`kit-1.1.0`）、必須の項目の追加・意味の変更はメジャー（`kit-2.0.0`）
 - `kit-1.1.0`: `kind` に `explainer` を足した（列挙値の追加）。kit-1.0.0 の台本はそのまま通る
 - `kit-1.2.0`: 任意の項目 `reel.render_mode`・`subtitles`・`slot_sec` を足した。kit-1.1.0 以前の台本はそのまま通る（新しい項目を使うときだけ版を上げる）
+- `kit-1.3.0`: `aspect` に `"9:16"`（縦長）を足した（列挙値の追加）。kit-1.2.0 以前の台本はそのまま通る
 - 読める版を減らすときはメジャー

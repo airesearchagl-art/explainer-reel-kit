@@ -11,15 +11,17 @@ import re
 from pathlib import Path
 from typing import Any, Sequence
 
+from .canvas import canvas
 from .engine import LayoutError, wrap_text
-from .subtitles import SUB_MAXW, SUB_SIZE, SUB_WEIGHT, fits_subtitle, wrap_subtitle_info
+from .subtitles import SUB_WEIGHT, fits_subtitle, wrap_subtitle_info
 from .timeline import DEFAULT_WEIGHTS, FORMAT, char_weight
 
-FPS, WIDTH, HEIGHT = 30, 1920, 1080
+FPS = 30
 
 
 def _base(total_frames: int, source: dict) -> dict:
-    return {"format": FORMAT, "fps": FPS, "width": WIDTH, "height": HEIGHT, "total_frames": total_frames,
+    width, height = canvas().px
+    return {"format": FORMAT, "fps": FPS, "width": width, "height": height, "total_frames": total_frames,
             "source": source, "scenes": [], "sentences": [], "cues": []}
 
 
@@ -91,7 +93,7 @@ def split_for_subtitles(text: str) -> list[str]:
         if fits_subtitle(s):
             fixed.append(s)
             continue
-        lines = wrap_text(s, SUB_WEIGHT, SUB_SIZE, SUB_MAXW * 0.98)
+        lines = wrap_text(s, SUB_WEIGHT, canvas().sub_size, canvas().sub_maxw * 0.98)
         for k in range(0, len(lines), 2):
             chunk = "".join(lines[k:k + 2])
             if not fits_subtitle(chunk):

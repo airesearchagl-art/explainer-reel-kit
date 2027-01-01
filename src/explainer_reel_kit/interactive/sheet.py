@@ -13,6 +13,7 @@ from .render import Renderer
 
 CELL = (956, 538)
 STEP = (964, 542)
+TALL_CELL, TALL_GAP = (474, 843), 8   # 縦長は 4 枚を横に並べる
 
 
 def make_sheets(r: Renderer, name: str, times: list[float], out_dir: Path) -> list[Path]:
@@ -21,11 +22,13 @@ def make_sheets(r: Renderer, name: str, times: list[float], out_dir: Path) -> li
     out_dir.mkdir(parents=True, exist_ok=True)
     out = []
     for k in range(0, len(times), 4):
-        sheet = Image.new('RGB', (1920, 1080), '#cad5df')
+        tall = r.canvas.tall
+        cell = TALL_CELL if tall else CELL
+        sheet = Image.new('RGB', (1920, TALL_CELL[1] if tall else 1080), '#cad5df')
         for i, ts in enumerate(times[k:k + 4]):
             fr = min(r.T.nframes - 1, max(0, int(round(float(ts) * r.T.fps))))
-            im = r.frame_image(fr).resize(CELL, Image.LANCZOS)
-            sheet.paste(im, (i % 2 * STEP[0], i // 2 * STEP[1]))
+            im = r.frame_image(fr).resize(cell, Image.LANCZOS)
+            sheet.paste(im, (i * (cell[0] + TALL_GAP), 0) if tall else (i % 2 * STEP[0], i // 2 * STEP[1]))
         p = out_dir / f'{name}_{k // 4:02d}.jpg'
         sheet.save(p, quality=90)
         out.append(p)
@@ -48,6 +51,7 @@ def make_stills(r: Renderer, times: list[float], out_dir: Path) -> list[Path]:
 # ---------------------------------------------------------------- scenes.yaml のきっかけごとの 3 枚
 
 CUE_CELL = (620, 349)
+CUE_CELL_TALL = (392, 697)
 CUE_PAD = 15
 LABEL_H = 44
 BEFORE, AFTER = 0.2, 0.2   # きっかけの前・直後（秒）
@@ -70,7 +74,11 @@ def _label(sheet, text: str, xy) -> None:
 def _frame(r: Renderer, ts: float):
     fr = min(r.T.nframes - 1, max(0, int(round(float(ts) * r.T.fps))))
     r.activate()
-    return r.frame_image(fr).resize(CUE_CELL, Image.LANCZOS)
+    return r.frame_image(fr).resize(_cue_cell(r), Image.LANCZOS)
+
+
+def _cue_cell(r: Renderer) -> tuple[int, int]:
+    return CUE_CELL_TALL if r.canvas.tall else CUE_CELL
 
 
 def make_cue_sheets(r: Renderer, out_dir: Path, *, against: Renderer | None = None, against_name: str = '比べる側',
@@ -82,6 +90,7 @@ def make_cue_sheets(r: Renderer, out_dir: Path, *, against: Renderer | None = No
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     out: list[Path] = []
+    cell = _cue_cell(r)
     for sid, cs in r.scenes.compiled.items():
         if scenes and sid not in scenes:
             continue
@@ -101,7 +110,7 @@ def make_cue_sheets(r: Renderer, out_dir: Path, *, against: Renderer | None = No
                 rows.append((f'{sid}  {against_name}（同じ時刻）', times, against))
         for k in range(0, len(rows), rows_per_sheet):
             chunk = rows[k:k + rows_per_sheet]
-            h = len(chunk) * (LABEL_H + CUE_CELL[1] + CUE_PAD) + CUE_PAD
+            h = len(chunk) * (LABEL_H + cell[1] + CUE_PAD) + CUE_PAD
             sheet = Image.new('RGB', (1920, h), '#cad5df')
             y = CUE_PAD
             for text, times, rr in chunk:
@@ -109,8 +118,8 @@ def make_cue_sheets(r: Renderer, out_dir: Path, *, against: Renderer | None = No
                        (CUE_PAD, y + 8))
                 y += LABEL_H
                 for i, ts in enumerate(times):
-                    sheet.paste(_frame(rr, ts), (CUE_PAD + i * (CUE_CELL[0] + CUE_PAD), y))
-                y += CUE_CELL[1] + CUE_PAD
+                    sheet.paste(_frame(rr, ts), (CUE_PAD + i * (cell[0] + CUE_PAD), y))
+                y += cell[1] + CUE_PAD
             p = out_dir / f'{sid}_cues_{k // rows_per_sheet:02d}.jpg'
             sheet.save(p, quality=88)
             out.append(p)

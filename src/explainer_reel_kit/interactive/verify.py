@@ -36,7 +36,7 @@ import yaml
 from PIL import Image, ImageChops, ImageStat
 
 from .subtitles import parse_srt, srt_frame
-from .engine import H, SUB_TOP, W, texts_of
+from .engine import texts_of
 from .render import Renderer
 from .subtitles import wrap_subtitle_info
 
@@ -196,7 +196,10 @@ class Verifier:
         """字幕帯に文字が出ているフレームを映像から検出し、中間データの字幕の表示フレームと照合する。"""
         T = self.T
         bw, bh = 480, 34
-        crop = 'crop=%d:%d:0:%d,scale=%d:%d:flags=area,format=gray' % (W, H - SUB_TOP - 4, SUB_TOP + 4, bw, bh)
+        cv = self.r.canvas
+        W, top, bottom = cv.px[0], cv.to_px(cv.sub_top), cv.to_px(cv.sub_bottom)
+        cut = 4 if bottom == cv.px[1] else 8   # 帯の下にも画面が続くとき（縦長）は、下の線も外す
+        crop = 'crop=%d:%d:0:%d,scale=%d:%d:flags=area,format=gray' % (W, bottom - top - cut, top + 4, bw, bh)
         p = subprocess.Popen(self._ff() + ['-i', str(self.video), '-map', '0:v:0', '-vf', crop, '-f', 'rawvideo', '-'],
                              stdout=subprocess.PIPE)
         on: list[bool] = []
@@ -273,6 +276,10 @@ class Verifier:
         内容がフェードインするので、境界の 12 フレーム後（新しい場面の内容が出たところ）とも比べる。
         """
         T, r = self.T, self.r
+        cv = r.canvas
+        W, H = cv.px
+        band = (0, cv.to_px(cv.sub_top), W, cv.to_px(cv.sub_bottom))
+        small = (360, 640) if cv.tall else (640, 360)
         pairs_band = []
         for c in T.cues:
             pairs_band += [(c['f0'] - 1, c['f0']), (c['f1'] - 1, c['f1'])]
@@ -289,8 +296,8 @@ class Verifier:
                     break
                 im = Image.frombytes('RGB', (W, H), buf)
                 ri = self._mask_clip(f, im, r.frame_image(f))
-                dec[f] = (im.resize((640, 360), Image.BOX), im.crop((0, SUB_TOP, W, H)))
-                ras[f] = (ri.resize((640, 360), Image.BOX), ri.crop((0, SUB_TOP, W, H)))
+                dec[f] = (im.resize(small, Image.BOX), im.crop(band))
+                ras[f] = (ri.resize(small, Image.BOX), ri.crop(band))
             p.stdout.close()
             p.wait()
         if not dec:

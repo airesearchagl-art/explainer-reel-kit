@@ -234,6 +234,9 @@ class Maker:
             self.render_mode, self.render_mode_source = resolve_render_mode(opts.render_mode, self.doc)
         except InteractiveError as e:
             raise MakeError(str(e)) from e
+        if sb.is_vertical(self.doc) and self.render_mode != "interactive":
+            raise MakeError('縦長（aspect: "9:16"）は --render-mode slides では作れません（PowerPoint のスライドは横長のため）。'
+                            "--render-mode を外すか interactive にしてください")
         self.reel = self.doc["reel"]
         self.reel_id = self.reel["id"]
         self.stem = self.reel["output_name"]

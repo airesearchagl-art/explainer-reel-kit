@@ -77,6 +77,7 @@
 | `erkit make samples/u-value/u-value.storyboard.md --serve samples/u-value/app --dry-run` | 通し生成の段の順番を表示するだけ |
 | `erkit make samples/u-value/u-value.storyboard.md --serve samples/u-value/app` | 台本から MP4 まで |
 | `erkit make samples/u-value/u-value.storyboard.md --serve samples/u-value/app --render-mode interactive` | PowerPoint を使わずに MP4 まで（コード描画・字幕と SRT・検証。場面の指定は `scenes/<reel id>/scenes.yaml`） |
+| `erkit make samples/window-condensation/window-condensation-sns.storyboard.md` | 縦長（1080×1920）の SNS 版を MP4 まで（`aspect: "9:16"`。interactive だけ） |
 | `erkit voice review samples/u-value/u-value.storyboard.md --run output/u-value-run` | 作った後の読みの確かめ（`--run` は `erkit make` の出力フォルダ。表と試聴ページ） |
 
 終了コード（どのコマンドも同じ考え方）:

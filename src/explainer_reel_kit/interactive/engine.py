@@ -11,6 +11,7 @@
   この PC のファイルだけを読む（URL は読まない。ネットワークを使わない）
 - 文字のはみ出し: ``Frame.text(..., maxw=)``・``text_box`` は入らなければ LayoutError
 - 細線: ``img(..., mode='auto')`` は縮小の割合から太らせ方を選ぶ
+- 画面の形（横長・縦長）と置き場の決まりは canvas.py。縦長は 720×1280 の目盛りで書き、``new_frame`` が 1.5 倍にして積む
 """
 from __future__ import annotations
 
@@ -21,7 +22,10 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
-W, H, FPS = 1920, 1080, 30
+from . import canvas as _canvas_mod
+from .canvas import LANDSCAPE, Canvas, canvas
+
+W, H, FPS = 1920, 1080, 30   # W・H・SUB_TOP は場面コードのための名前で、set_canvas がいまの画面の値にする（部品は canvas() を使う）
 FONT_DIR = Path(__file__).resolve().parent / "fonts"
 ASSET_DIRS: list[Path] = []   # 静止画を探すフォルダ（先に書いたものから）。set_asset_dirs で決める
 ASSET_ROOTS: list[Path] = []  # 空でなければ、静止画はこの下のファイルだけ（erkit make: 台本のフォルダと出力フォルダ）
@@ -65,6 +69,14 @@ DOC_TINT_COL = '#f1f4f8'
 DOC_TINT_MARK = '#dcf2ea'
 
 SUB_TOP = 940         # 字幕帯の上端（場面はこれより上に描く。検証は字幕帯の明るさで字幕の有無を見る）
+
+
+def set_canvas(c) -> Canvas:
+    """いまの画面の形を決める（canvas.set_canvas と、場面コードが使う W・H・SUB_TOP）。"""
+    global W, H, SUB_TOP
+    cv = _canvas_mod.set_canvas(c)
+    W, H, SUB_TOP = cv.w, cv.h, cv.sub_top
+    return cv
 
 
 def rgba(c):
@@ -423,6 +435,14 @@ def _mk_fn(name, *params):
 
 MAKERS['fn'] = _mk_fn
 
+
+def _mk_zoom(k, key):
+    im = MAKERS[key[0]](*key[1:])
+    return im.resize((max(1, int(round(im.width * k))), max(1, int(round(im.height * k)))), Image.LANCZOS)
+
+
+MAKERS['zoom'] = _mk_zoom
+
 _cache = OrderedDict()
 CACHE_MAX = 900
 
@@ -522,6 +542,21 @@ def wrap_text(text, weight, size, maxw):
     return balance_last_line(lines, weight, size, maxw)
 
 
+def wrap_heading(text, size, maxw, weight='B'):
+    """大きな見出しの折り方（縦長）: 1 行に入らなければ、読点の直後で 2 行に折る。折れなければ幅で折る。"""
+    if tw(text, weight, size) <= maxw:
+        return [text]
+    best = None
+    for i in range(1, len(text)):
+        a, b = text[:i], text[i:]
+        if a[-1] not in '、。' or visible_len(b) <= SHORT_LAST:
+            continue
+        wa, wb = tw(a, weight, size), tw(b, weight, size)
+        if max(wa, wb) <= maxw and (best is None or abs(wa - wb) < best[0]):
+            best = (abs(wa - wb), [a, b])
+    return best[1] if best else wrap_text(text, weight, size, maxw)
+
+
 # ---------------------------------------------------------------- 表示リスト
 class Frame:
     """1 フレームの表示リスト。場面コードは f.text / f.rr / f.img … で部品を積む。"""
@@ -611,13 +646,77 @@ class Frame:
                   anchor='c')
 
 
+class ScaledFrame(Frame):
+    """目盛りで受け取り、k 倍の px にして積む表示リスト（縦長）。文字の大きさ・線の太さ・角の丸みも k 倍にする。
+
+    文字のはみ出しの確かめは、目盛りの大きさで行う（text_box・maxw）。画像と fn は、元の細かさのまま px の大きさで描く。
+    """
+
+    def __init__(self, k):
+        super().__init__()
+        self.k = k
+        self._px = Frame()
+        self._px.ops = self.ops
+
+    def _n(self, v):
+        """長さ → px（0 は 0 のまま、線は 1px より細くしない）。"""
+        return max(1, int(round(v * self.k))) if v else 0
+
+    def text(self, s, x, y, size=32, color=TEXT, w='R', a=1.0, anchor='l', maxw=None):
+        if s and maxw is not None and tw(s, w, size) > maxw + 0.5:
+            raise LayoutError(f'文字が枠に入りません（幅 {tw(s, w, size):.0f} ＞ {maxw:.0f}）: {s}')
+        self._px.text(s, x * self.k, y * self.k, size=self._n(size), color=color, w=w, a=a, anchor=anchor)
+
+    def rr(self, x, y, w, h, r=14, fill=None, outline=None, ow=2, a=1.0, dash=0):
+        k = self.k
+        self._px.rr(x * k, y * k, w * k, h * k, r=self._n(r), fill=fill, outline=outline, ow=self._n(ow), a=a,
+                    dash=self._n(dash))
+
+    def focus(self, x, y, w, h, r=14, a=1.0, color=AMBER, ow=4):
+        k = self.k
+        self._px.focus(x * k, y * k, w * k, h * k, r=self._n(r), a=a, color=color, ow=self._n(ow))
+
+    def circ(self, cx, cy, dia, fill=None, outline=None, ow=3, a=1.0):
+        self._px.circ(cx * self.k, cy * self.k, self._n(dia), fill=fill, outline=outline, ow=self._n(ow), a=a)
+
+    def path(self, pts, color=TEAL, width=4, prog=1.0, head=False, a=1.0, closed=False):
+        self._px.path([(p[0] * self.k, p[1] * self.k) for p in pts], color=color, width=self._n(width), prog=prog,
+                      head=head, a=a, closed=closed)
+
+    def img(self, name, x, y, w, h, crop=None, mode='', a=1.0):
+        self._px.img(name, x * self.k, y * self.k, self._n(w), self._n(h), crop=crop, mode=mode, a=a)
+
+    def tag(self, kind, x, y, size=24, a=1.0):
+        self._px.tag(kind, x * self.k, y * self.k, size=self._n(size), a=a)
+        return tag_size(kind, size)[0]
+
+    def arrow(self, tip_x, tip_y, angle, length=130, height=65, color=ACCENT, a=1.0):
+        self._px.arrow(tip_x * self.k, tip_y * self.k, angle, length=self._n(length), height=self._n(height),
+                       color=color, a=a)
+
+    def fn(self, name, x, y, *params, a=1.0):
+        """場面固有の図。関数は目盛りの大きさの絵を返すので、合成のときに k 倍へ広げる。"""
+        self._px.add(('zoom', self.k, ('fn', name) + params), x * self.k, y * self.k, a)
+
+
+def new_frame():
+    """いまの画面の形に合う、空の表示リスト。"""
+    k = canvas().scale
+    return Frame() if k == 1 else ScaledFrame(k)
+
+
 def texts_of(ops):
     """表示リストの中の文字（text・textrot・tag）を並びの順に返す。画面の文字の検査に使う。"""
     return [k[1] for k, *_ in ops if k[0] in ('text', 'textrot', 'tag')]
 
 
-@functools.lru_cache(None)
 def background():
+    return _background(canvas())
+
+
+@functools.lru_cache(None)
+def _background(cv):
+    W, H = cv.px
     im = Image.new('RGB', (W, H))
     top, bot = rgba(BG_TOP), rgba(BG_BOT)
     d = ImageDraw.Draw(im)
@@ -633,8 +732,11 @@ def background():
         g.line((0, y, W, y), fill=(255, 255, 255, 5 if y % 240 else 9))
     im.paste(grid, (0, 0), grid)
     d = ImageDraw.Draw(im)
-    d.rectangle((0, SUB_TOP, W, H), fill=rgba(BAND)[:3])
-    d.line((0, SUB_TOP, W, SUB_TOP), fill=rgba('#16283d')[:3])
+    top, bottom = cv.to_px(cv.sub_top), cv.to_px(cv.sub_bottom)
+    d.rectangle((0, top, W, bottom), fill=rgba(BAND)[:3])
+    d.line((0, top, W, top), fill=rgba('#16283d')[:3])
+    if bottom < H:   # 帯の下も画面（縦長: 投稿のアプリのボタンが重なるので空けておく所）
+        d.line((0, bottom, W, bottom), fill=rgba('#16283d')[:3])
     return im
 
 

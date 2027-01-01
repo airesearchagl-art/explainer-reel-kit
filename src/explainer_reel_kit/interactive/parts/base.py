@@ -66,6 +66,11 @@ class Part:
     ITEMS: str | None = None              # 項目の並びの項目名（items など）
 
     @classmethod
+    def fixed_box(cls) -> tuple | None:
+        """いまの画面での決まった置き場（無ければ None）。"""
+        return cls.FIXED_BOX
+
+    @classmethod
     def natural_height(cls, spec: dict) -> float:
         return spec.get("height", cls.HEIGHT)
 

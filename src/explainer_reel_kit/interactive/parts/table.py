@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from PIL import Image, ImageDraw
 
+from ..canvas import canvas
 from ..engine import (DOC_BG, DOC_EDGE, DOC_HEAD, DOC_LINE, DOC_SUB, DOC_TINT_COL, DOC_TINT_HEAD, DOC_TINT_MARK, FN,
                       INK, PANEL, PANEL2, TEXT, TEXT2, LayoutError, rgba)
 from .base import COLOR, DIM, ITEM_CUE, KEEP, SHOW, SIZE, UNTIL, Part, color
@@ -126,6 +127,8 @@ class TablePart(Part):
         if self.has_header and "見出し" in names:
             rows[0] = "\0見出し"
         heights = ([hh] if self.has_header else []) + [rh] * len(names)
+        if canvas().tall and sum(widths) > inner_w + 0.5:
+            raise LayoutError(f"{self.ctx.where}: 表が枠に入りません（列の幅の合計 {sum(widths):.0f} ＞ {inner_w:.0f}）")
         self.tb = Cells(inner_x, inner_y, widths, heights, cols=list(cols), rows=rows)
         self.head = rows[0] if self.has_header else None
         self.size = sp.get("size", 21 if self.paper else 32)
