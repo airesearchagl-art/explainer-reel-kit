@@ -64,7 +64,7 @@
 | もの | 目安 | 出典 |
 |---|---|---|
 | 垂直な面の水滴が流れ出す大きさ | 直径 約 2〜3.6 mm（アクリル板での実験と計算。ガラスの値は未確認） | [Grooves spacing govern water retention during condensation](https://arxiv.org/pdf/2509.12736) |
-| 水滴越しの景色 | 水滴が凸レンズとして働き、後ろの像がさかさに映る | [Optica OPN](https://www.optica-opn.org/home/gallery/image_of_the_week/2025/1025/droplet_lens/) |
+| 水滴越しの景色 | 水滴が凸レンズとして働き、後ろの像がさかさに映る | Optica OPN の「Droplet Lens」（Image of the Week、2025 年。optica-opn.org） |
 | 結露の付く側 | 室内側のガラス面が室内の露点を下回ると室内結露、室外側の面が室外の露点を下回ると室外結露 | [硝子のワンダーランド](https://glass-wonderland.jp/cms/wp-content/uploads/2020/10/2024_g04_037-.pdf) |
 | ガラスの中の格子の幅 | 21 mm の品がある（製品で違う） | [同](https://glass-wonderland.jp/cms/wp-content/uploads/2019/05/2023_s02-049_2309.pdf) |
 | 畳 1 枚 | 京間 955×1,910、中京間 910×1,820、江戸間 880×1,760 mm（1 対 2） | [三井のリハウス](https://www.rehouse.co.jp/relifemode/column/life-column/mr-0574) |
