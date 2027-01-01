@@ -13,6 +13,7 @@
 | 6 | [06-review.md](06-review.md) | 試作・スライドの確認・読みの確認 |
 | 7 | [07-export.md](07-export.md) | MP4 に書き出す（PowerPoint か、PowerPoint を使わないコード描画）・字幕・続きから作り直す |
 | — | [batch.md](batch.md) | **まとめて進める**: 答えのひな形を先に渡し、1 回で台本と説明図まで（報告で確かめる） |
+| — | [kansai-voice.md](kansai-voice.md) | **関西弁風の声で作る**（Google Vids で作った声を取り込む） |
 | — | [confidentiality.md](confidentiality.md) | 社外秘の区分と、AI の使い分け（社内で認められた AI の許可リスト） |
 | — | [copilot.md](copilot.md) | **会社の PC で GitHub Copilot と使う**（非公開リポジトリへの取り込み、許可リスト、段 1・段 2） |
 | — | [troubleshooting.md](troubleshooting.md) | よくある失敗 |

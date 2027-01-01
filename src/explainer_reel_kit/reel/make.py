@@ -52,6 +52,7 @@ from ..interactive.pipeline import InteractiveError, resolve_render_mode
 from ..interrupt import from_interrupt, hold_interrupt
 from ..narration.adapter import AdapterError, slide_ids, storyboard_to_narration_input
 from ..narration.dictionaries import load_dictionaries
+from ..narration import vids
 from ..narration.errors import NarrationError
 from ..narration.fit import fit_slots, slot_seconds
 from ..narration.synth import parse_input, run_synth
@@ -132,7 +133,8 @@ class MakeOptions:
     silent: bool = _flag("--silent", False)   # 音なし（音声合成エンジンを使わない）。台本の reel.silent でも
     engine: str | None = _flag("--engine")
     engine_url: str | None = _flag("--engine-url")
-    speaker: int | None = _flag("--speaker")
+    speaker: int | str | None = _flag("--speaker")   # style id、Google Vids の声は名前
+    vids_dir: Path | None = _flag("--vids-dir")   # Google Vids の声を取り込んだフォルダ（None なら <出力先のルート>/vids/<id>/<声>）
     dictionaries: list[str] | None = _flag("--dictionary")  # None なら設定の voice.dictionaries
     reuse_run: Path | None = _flag("--reuse-run")  # 前の出力フォルダ。その work/narration の WAV を使い回し、変わった段落だけ合成する
     render_mode: str | None = _flag("--render-mode")  # slides / interactive。台本の reel.render_mode より優先（None なら台本・既定）
@@ -255,15 +257,16 @@ class Maker:
             self.storyboard.resolve().parent / f"{self.reel_id}.actions.yaml"
         try:
             self.narration_input = storyboard_to_narration_input(
-                self.doc, default_speaker=self.cfg.voice_speaker, default_engine=self.cfg.voice_engine)
+                self.doc, default_speaker=self.cfg.voice_speaker, default_engine=self.cfg.voice_engine, engine=opts.engine)
         except AdapterError as e:
             raise MakeError(str(e)) from e
         self.silent, self.silent_source = self._resolve_silent()
-        if opts.speaker is not None:
-            self.narration_input["speaker"] = opts.speaker
-        self.speaker: int | None = self.narration_input["speaker"]
         self.engine_name = opts.engine or self.narration_input.get("engine") or self.cfg.voice_engine
-        self.credit = self.cfg.credit_for(self.speaker)
+        self.vids: vids.VidsSettings | None = None   # Google Vids の声で作るときの、声と速さ
+        if not self.silent:
+            self._resolve_voice()
+        self.speaker: int | str | None = self.narration_input["speaker"]
+        self.credit = self.cfg.credit_for(self.speaker) if self.vids is None else None
         if self.silent:   # 声が無いので、声・エンジン・クレジットは記録に書かない
             self.speaker, self.engine_name, self.credit = None, SILENT_ENGINE, None
         if opts.reuse_run is not None and not (Path(opts.reuse_run) / "work" / "narration" / "durations.json").is_file():
@@ -275,6 +278,36 @@ class Maker:
 
         self.clips_path = clips_mod.definition_path(self.storyboard, self.reel_id)
         self.clip_specs: list[Any] | None = None   # 合成の前に確かめた動画クリップ（定義が無ければ None）
+
+    def _resolve_voice(self) -> None:
+        """声の方法ごとの、声と速さ。Google Vids とほかの声では、声の書き方と使える引数が違う。"""
+        o = self.o
+        if self.engine_name != vids.VIDS_ENGINE:
+            if o.vids_dir is not None:
+                raise MakeError("--vids-dir は声の方法が google-vids のときだけ使えます（台本の voice.engine か --engine）")
+            if o.speaker is not None:
+                if not isinstance(o.speaker, int):
+                    raise MakeError(f"--speaker '{o.speaker}' は声の名前です。{self.engine_name} の声は style id（数字）で指定してください"
+                                    "（erkit voice list で一覧）。Google Vids の声なら --engine google-vids を付けます")
+                self.narration_input["speaker"] = o.speaker
+            return
+        given = [flag for flag, v in (("--engine-url", o.engine_url), ("--dictionary", o.dictionaries)) if v is not None]
+        if given:
+            raise MakeError(f"{'・'.join(given)} は Google Vids の声では使いません（取り込んだ音から作るため。"
+                            "読み辞書は erkit voice vids-export で当てます）")
+        voice = self.reel.get("voice") or {}
+        if o.engine and (voice.get("engine") or self.cfg.voice_engine) != vids.VIDS_ENGINE:
+            voice = {}   # 台本の声と速さは、台本に書いた別の方法のもの
+        try:
+            self.vids = vids.resolve_settings(voice, self.cfg, o.speaker)
+        except NarrationError as e:
+            raise MakeError(str(e)) from e
+        self.narration_input.update(speaker=self.vids.speaker, speed=self.vids.speed)
+
+    @property
+    def vids_dir(self) -> Path:
+        assert self.vids is not None
+        return Path(self.o.vids_dir) if self.o.vids_dir else vids.voice_dir(self.output_root, self.reel_id, self.vids.speaker)
 
     # ------------------------------------------------------------ 名前・段
 
@@ -374,6 +407,11 @@ class Maker:
         checks: list[dict[str, Any]] = []
         if "voice" in stages and self.silent:
             checks.append({"item": "音声", "value": "なし（音声合成エンジンを使わない）", "ok": True})
+        elif "voice" in stages and self.vids is not None:
+            # 取り込んだ音を読むだけで、ここでは何も送らない。ただし原稿は Google に渡っているので、社外秘の台本では使わない
+            ok = self.confidentiality == sb.GENERAL
+            checks.append({"item": f"声（{self.engine_name}）", "ok": ok, "value": "取り込んだ音（この PC のファイル）" if ok
+                           else "原稿を Google に渡す方法"})
         elif "voice" in stages:
             url = self.engine_url()
             checks.append({"item": f"音声合成エンジン（{self.engine_name}）", "value": url, "ok": is_local_url(url)})
@@ -445,7 +483,14 @@ class Maker:
         if "capture" in stages and self.stage_needed("capture")[0]:
             out.append(("Web の操作定義", None if self.actions_path.is_file() else
                         f"{self.actions_path} がありません（erkit record で作るか、--actions で指定）"))
-        if "voice" in stages and not self.silent:
+        if "voice" in stages and self.vids is not None:
+            try:
+                vids.ready_voice(self.vids_dir, vids.storyboard_sentences(self.doc), self.vids.speaker, self.storyboard)
+                msg = None
+            except NarrationError as e:
+                msg = str(e)
+            out.append((f"取り込んだ Google Vids の声（{self.vids.speaker}）", msg))
+        elif "voice" in stages and not self.silent:
             try:
                 eng = self.engine()
                 eng.check()
@@ -462,7 +507,7 @@ class Maker:
             r = doctor.check_powerpoint(self.o.platform)
             out.append((r.name, None if r.ok else f"{r.detail}。{r.hint}"))
         if ("mux" in stages and self.stage_needed("mux")[0]) or (self.interactive and "export" in stages) \
-                or ("clips" in stages and self.stage_needed("clips")[0]):
+                or ("clips" in stages and self.stage_needed("clips")[0]) or ("voice" in stages and self.vids is not None):
             r = doctor.check_ffmpeg(self.o.ffmpeg, self.o.ffprobe)
             out.append((r.name, None if r.ok else f"{r.detail}。{r.hint}"))
         return out
@@ -479,7 +524,8 @@ class Maker:
             "capture": (str(self.actions_path), str(self.captures_dir)),
             "diagram": (", ".join((s.get("capture") or {}).get("src", "") for s in diagram_scenes(self.doc)), str(work / "diagram")),
             "assets": ("撮影・説明図・台本のフォルダ", str(work / "assets")),
-            "voice": ("台本（音なし）" if self.silent else f"{self.engine_name} {self.engine_url()}・声 {self.speaker}",
+            "voice": ("台本（音なし）" if self.silent else f"取り込んだ音 {self.vids_dir}・声 {self.speaker}" if self.vids is not None
+                      else f"{self.engine_name} {self.engine_url()}・声 {self.speaker}",
                       str(work / "narration" / "durations.json")),
             "deck": ("台本・素材・durations.json", str(Path(out) / f"{self.stem}.pptx")),
             "export": ("PowerPoint（COM）", str(work / f"{self.stem}.silent.mp4")),
@@ -541,6 +587,7 @@ class Maker:
         if silent:
             given = [flag for flag, v in (("--engine", self.o.engine), ("--engine-url", self.o.engine_url),
                                           ("--speaker", self.o.speaker), ("--dictionary", self.o.dictionaries),
+                                          ("--vids-dir", self.o.vids_dir),
                                           ("--reuse-run", self.o.reuse_run)) if v is not None]
             if given:
                 raise MakeError(f"音なし（{'--silent' if self.o.silent else '台本の silent: true'}）と {'・'.join(given)} は"
@@ -568,6 +615,8 @@ class Maker:
         """表示に使う、声の説明。"""
         if self.silent:
             return f"なし（{self.silent_source_text()}。音声合成エンジンを使わない）"
+        if self.vids is not None:
+            return f"{self.speaker}（{self.engine_name}、{self.vids.speed:g} 倍。取り込んだ音: {self.vids_dir}）"
         return f"{self.speaker}（{self.engine_name} {self.engine_url()}）" + (f"　クレジット: {self.credit}" if self.credit else "")
 
     def _resume_render_mode(self) -> None:
@@ -671,7 +720,8 @@ class Maker:
             offline=self.o.offline,
             network_checks=network,
             silent={"value": self.silent, "source": self.silent_source},
-            engine=None if self.silent else {"name": self.engine_name, "url": self.engine_url()},
+            engine=None if self.silent else {"name": self.engine_name, "url": self.engine_url()} if self.vids is None else
+            {"name": self.engine_name, "url": None, "dir": str(self.vids_dir), "speed": self.vids.speed},
             render_mode={"mode": self.render_mode, "source": self.render_mode_source},
             speaker=self.speaker, credit=self.credit,
             prereq=prereq, command=self.command(),
@@ -1010,6 +1060,8 @@ class Maker:
         path.write_text(json.dumps(self.narration_input, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         if self.silent:
             return self._silent_voice()
+        if self.vids is not None:
+            return self._vids_voice()
         dictionary, dict_paths = self._dictionary()
         narration = parse_input(self.narration_input)
         out = self.work / "narration"
@@ -1037,6 +1089,22 @@ class Maker:
         info: dict[str, Any] = {"silent": True, "durations": str(out / "durations.json")}
         if slots:   # 枠いっぱいに作ってあるので、詰めない。スライドの秒を枠にする
             info["slots"] = fit_slots(out, slots, log=lambda m: self.log(f"[voice] {m}"))
+            durations = json.loads((out / "durations.json").read_text(encoding="utf-8"))
+        info["slides_sec"] = round(sum(i["slide_sec"] for i in durations["items"]), 2)
+        return info
+
+    def _vids_voice(self) -> dict[str, Any]:
+        """Google Vids の声: 取り込んだ音から、場面ごとの WAV と durations.json を作る。エンジンにはつながない。"""
+        assert self.vids is not None
+        out = self.work / "narration"
+        durations = vids.make_vids(vids.vids_narration(self.narration_input, self.vids), out, self.vids_dir, self.storyboard,
+                                   force=self.o.force, ffmpeg=self.o.ffmpeg, log=lambda m: self.log(f"[voice] {m}"))
+        info: dict[str, Any] = {"durations": str(out / "durations.json"), "vids_dir": str(self.vids_dir),
+                                "speaker": self.vids.speaker, "speed": self.vids.speed}
+        slots = slot_seconds(self.doc)
+        if slots:
+            info["slots"] = fit_slots(out, slots, speed=self.vids.speed, max_speed=vids.VIDS_MAX_SPEED,
+                                      log=lambda m: self.log(f"[voice] {m}"))
             durations = json.loads((out / "durations.json").read_text(encoding="utf-8"))
         info["slides_sec"] = round(sum(i["slide_sec"] for i in durations["items"]), 2)
         return info

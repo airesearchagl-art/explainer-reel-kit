@@ -38,6 +38,7 @@ Playwright のブラウザは `python -m playwright install chromium`（Chromium
 | Microsoft PowerPoint（デスクトップ版） | .pptx → 無音の MP4 | 商用ソフト（利用者のライセンス） | slides の書き出しで使う。PowerShell から COM で呼ぶ。interactive（コード描画）では使わない |
 | ffmpeg / ffprobe | 音声と映像の合成・長さの測定 | ビルドにより LGPL-2.1 以降 または GPL-2.0 以降 | 別のプロセスとして呼ぶだけ（リンクしない） |
 | AivisSpeech Engine（AivisSpeech に同梱） | ナレーションの音声合成 | LGPL-3.0 | 手元の HTTP（既定 `127.0.0.1:10101`）で呼ぶだけ |
+| Google Vids（任意。関西弁風の声） | ナレーションの音声 | Google の利用規約 | つながない。人が自分の Google アカウントで作った音を、ファイルで取り込むだけ |
 | 声のモデル（AIVMX） | ナレーションの声 | モデルごと（ACML 1.0、ACML-NC 1.0、独自の規約など） | 同梱しない。利用者が AivisSpeech の画面から入れる |
 | LM Studio / Ollama（任意） | 手元の LLM（社外秘の資料のたたき台など） | それぞれの規約、モデルごとのライセンス | OpenAI 互換の HTTP で呼ぶだけ |
 

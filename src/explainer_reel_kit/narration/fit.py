@@ -24,7 +24,7 @@ import io
 import json
 import math
 import wave
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import ROUND_CEILING, Decimal
 from pathlib import Path
 from typing import Any, Callable, Mapping
@@ -58,6 +58,7 @@ class Overflow:
     min_sec: float        # 詰められるだけ詰めた後
     speech_sec: float     # 声の部分（無音を除く）
     speed: float
+    max_speed: float | None = None   # 話速の上限（決まっている声だけ）
 
     @property
     def over_sec(self) -> float:
@@ -67,9 +68,13 @@ class Overflow:
         over = self.over_sec
         speed = self.speed * self.speech_sec / max(self.speech_sec - over, 1e-6)
         ratio = over / max(self.speech_sec, 1e-6)
+        goal = math.ceil(speed * 100) / 100
+        faster = (f"① 話速を上げる（今 {self.speed:.2f}、目安 {goal:.2f} 以上。reel.voice.speed）"
+                  if self.max_speed is None or goal <= self.max_speed else
+                  f"① 話速では収まりません（今 {self.speed:.2f}、要るのは {goal:.2f} 以上、この声の上限は {self.max_speed:.2f}）")
         return (f"  - {self.id}: 枠 {self.slot_sec:.2f} 秒に対し、ナレーション {self.need_sec:.2f} 秒"
                 f"（無音を詰めて {self.min_sec:.2f} 秒）。{over:.2f} 秒超えます。選択肢: "
-                f"① 話速を上げる（今 {self.speed:.2f}、目安 {math.ceil(speed * 100) / 100:.2f} 以上。reel.voice.speed）"
+                f"{faster}"
                 f" ② 文を短くする（声の部分を約 {ratio * 100:.0f}% 減らす）"
                 f" ③ 枠を延ばす（slot_sec を {math.ceil(self.min_sec * 100) / 100:.2f} 以上）")
 
@@ -210,7 +215,7 @@ def _write_cut_wav(src: Path, dst: Path, cuts: list[tuple[int, int]]) -> int:
     return len(body) // fb
 
 
-def fit_slots(narration_dir: Path, slots: Mapping[str, float], *, speed: float = 1.0,
+def fit_slots(narration_dir: Path, slots: Mapping[str, float], *, speed: float = 1.0, max_speed: float | None = None,
               log: Callable[[str], None] = print) -> dict[str, Any]:
     """durations.json の item を枠に合わせて書き換える。戻り値は記録（run.json に残す形）。
 
@@ -234,7 +239,7 @@ def fit_slots(narration_dir: Path, slots: Mapping[str, float], *, speed: float =
             plans.append((index, rec, plan_fit(rec, narration_dir / rec["wav"], float(slot),
                                                pre_pause_sec=pre, post_pause_sec=post, speed=speed)))
         except SlotOverflowError as e:
-            overflows += e.overflows
+            overflows += [replace(o, max_speed=max_speed) for o in e.overflows]
     if overflows:
         raise SlotOverflowError(overflows)
 

@@ -33,7 +33,9 @@ def _parse(argv) -> MakeOptions:
 
 
 #: 音なし（--silent）と一緒に指定できない、声の引数
-VOICE_FLAGS = {"--engine", "--engine-url", "--speaker", "--dictionary", "--reuse-run"}
+VOICE_FLAGS = {"--engine", "--engine-url", "--speaker", "--dictionary", "--reuse-run", "--vids-dir"}
+#: Google Vids の声だけの引数（ほかの声の引数とは一緒に使えない。tests/test_vids_voice.py で確かめる）
+VIDS_FLAGS = {"--vids-dir"}
 
 
 def _all_options(tmp_path: Path, silent: bool = False) -> list[str]:
@@ -41,13 +43,13 @@ def _all_options(tmp_path: Path, silent: bool = False) -> list[str]:
     base = tmp_path / SPACED
     special = {"--serve": [str(base)], "--reuse-run": [str(base / "前")],
                "--url-map": ["http://localhost:3000/=http://127.0.0.1:8000/a b/?x=1&y=2", "http://a.test/=http://127.0.0.1/"],
-               "--dictionary": ["読み 1.json", "-x.y"], "--engine-url": ["http://127.0.0.1:10101/?a=1&b=2"]}
+               "--speaker": ["777"], "--dictionary": ["読み 1.json", "-x.y"], "--engine-url": ["http://127.0.0.1:10101/?a=1&b=2"]}
     for d in (base, base / "前" / "work" / "narration"):
         d.mkdir(parents=True, exist_ok=True)
     (base / "前" / "work" / "narration" / "durations.json").write_text("{}", encoding="utf-8")
     argv: list[str] = []
     for flag, action in _options().items():
-        if flag in DECIDED or flag in (VOICE_FLAGS if silent else {"--silent"}):
+        if flag in DECIDED or flag in VIDS_FLAGS or flag in (VOICE_FLAGS if silent else {"--silent"}):
             continue
         if action.nargs == 0:
             argv.append(flag)

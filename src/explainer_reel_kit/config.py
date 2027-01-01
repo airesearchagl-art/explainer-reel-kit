@@ -41,6 +41,8 @@ class KitConfig:
     voice_engine: str = "aivisspeech"
     voice_url: str | None = None  # None ならエンジンの既定（AivisSpeech は http://127.0.0.1:10101）
     voice_speaker: int = DEFAULT_SPEAKER
+    vids_speaker: str | None = None  # Google Vids の声（voice.google_vids）。台本に声が無いときに使う
+    vids_speed: float | None = None
     dictionaries: list[str] = field(default_factory=list)  # 名前（dictionaries/<名前>.yaml）かパス。既定は使わない
     credits: list[VoiceCredit] = field(default_factory=list)
 
@@ -100,6 +102,17 @@ def parse_config(data: Any, path: Path | None = None) -> KitConfig:
         cfg.voice_url = str(voice["url"])
     if voice.get("speaker") is not None:
         cfg.voice_speaker = _int(voice["speaker"], f"{where}: voice.speaker")
+    vids = voice.get("google_vids") or {}
+    if not isinstance(vids, dict):
+        raise ConfigError(f"{where}: voice.google_vids は key: value で書いてください")
+    from .storyboard import vids_speaker_error, vids_speed_error
+
+    for key, problem in (("speaker", vids_speaker_error), ("speed", vids_speed_error)):
+        if vids.get(key) not in (None, ""):
+            message = problem(vids[key])
+            if message:
+                raise ConfigError(f"{where}: voice.google_vids.{key}: {message}")
+            setattr(cfg, f"vids_{key}", vids[key])
     dicts = voice.get("dictionaries") or []
     if not isinstance(dicts, list) or not all(isinstance(d, str) and d.strip() for d in dicts):
         raise ConfigError(f"{where}: voice.dictionaries は辞書の名前かパスのリストで書いてください")

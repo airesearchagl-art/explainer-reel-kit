@@ -3,7 +3,7 @@
 - スキーマ: パッケージのデータ ``data/schema/storyboard.schema.json``（kit-1.3.0）
 - 読める版: 1.0.0 / 1.1.0 / kit-1.0.0 / kit-1.1.0 / kit-1.2.0 / kit-1.3.0（1.0.0 / 1.1.0 は web / manual / generated の画像だけを使う台本。
   ``kind: explainer`` は kit-1.1.0 から。``reel.render_mode``・字幕の別表記 ``subtitles``・固定尺の枠 ``slot_sec`` は kit-1.2.0 から。
-  縦長 ``reel.aspect: "9:16"``・音なし ``reel.silent`` は kit-1.3.0 から）
+  縦長 ``reel.aspect: "9:16"``・音なし ``reel.silent``・声の方法 ``voice.engine: google-vids`` は kit-1.3.0 から）
 - 社外秘の区分を読むのは :func:`confidentiality` だけ。ほかのモジュールはここで区分を読む
 """
 from __future__ import annotations
@@ -36,6 +36,13 @@ RENDER_MODES = ("slides", "interactive")
 DEFAULT_RENDER_MODE = "slides"
 #: 画面の形（reel.aspect）。省略は横長。縦長は interactive だけ（PowerPoint のスライドは横長のため）
 VERTICAL_ASPECT, VERTICAL_SINCE = "9:16", "kit-1.3.0"
+
+# 声の方法（reel.voice.engine）のうち、Google Vids で人が作った音を取り込むもの（narration/vids.py）
+VIDS_ENGINE, VIDS_SINCE = "google-vids", "kit-1.3.0"
+#: 使い分けの決まりのある声（名前: 声の高さ）。ほかの声の名前も書ける
+VIDS_VOICES = {"Kori": "低めの声", "Romy": "高めの声"}
+#: 速さ（倍）: 標準は少し速く、上限は 1.25 倍
+VIDS_SPEED, VIDS_MIN_SPEED, VIDS_MAX_SPEED = 1.15, 1.0, 1.25
 
 # 社外秘の区分（reel.confidentiality）
 CONFIDENTIAL = "confidential"
@@ -267,6 +274,31 @@ def confidentiality(doc: Any) -> str:
     return value if value in CONFIDENTIALITY_VALUES else CONFIDENTIAL
 
 
+def same_subject(a: Any, b: Any) -> bool:
+    """同じ題材の id か: 同じ、または片方がもう片方に ``-`` で言葉を足したもの（``x`` と ``x-sns``）。"""
+    return isinstance(a, str) and isinstance(b, str) and (a == b or a.startswith(b + "-") or b.startswith(a + "-"))
+
+
+class UnreadableSibling(ValueError):
+    """同じフォルダに読めない台本があり、同じ題材が社外秘かを確かめられない。"""
+
+
+def confidential_sibling(reel_id: Any, folder: Path | str) -> Path | None:
+    """同じフォルダにある同じ題材の台本のうち、区分が general ではないもの。無ければ None。
+
+    同じ題材かは id で見る（same_subject）。まったく違う id や、別のフォルダの台本は見つけられない。
+    """
+    for path in sorted([*Path(folder).glob("*.storyboard.md"), *Path(folder).glob("*.storyboard.json")]):
+        try:
+            doc = load_storyboard(path)
+        except (ConversionError, json.JSONDecodeError, UnicodeDecodeError, OSError) as e:
+            raise UnreadableSibling(f"同じフォルダの台本を読めず、区分を確かめられません: {path.name}（{e}）") from e
+        reel = doc.get("reel") if isinstance(doc, dict) else None
+        if same_subject(reel.get("id") if isinstance(reel, dict) else None, reel_id) and confidentiality(doc) != GENERAL:
+            return path
+    return None
+
+
 def render_mode(doc: Any, override: str | None = None) -> str:
     """映像の作り方（slides / interactive）。コマンドの指定（override）が台本の ``reel.render_mode`` より優先。
 
@@ -318,6 +350,22 @@ def is_vertical(doc: Any) -> bool:
     """縦長（reel.aspect が 9:16）の台本か。"""
     reel = doc.get("reel") if isinstance(doc, dict) else None
     return isinstance(reel, dict) and reel.get("aspect") == VERTICAL_ASPECT
+
+
+def vids_speed_error(speed: Any) -> str | None:
+    """Google Vids の声の速さの誤り。正しければ None。"""
+    if isinstance(speed, bool) or not isinstance(speed, (int, float)) or not VIDS_MIN_SPEED <= speed <= VIDS_MAX_SPEED:
+        return (f"Google Vids の声の速さ（speed）は {VIDS_MIN_SPEED:.1f}〜{VIDS_MAX_SPEED:g} 倍にしてください"
+                f"（書かれた値: {speed}。省略は {VIDS_SPEED:g} 倍）")
+    return None
+
+
+def vids_speaker_error(name: Any) -> str | None:
+    """Google Vids の声の名前の誤り。正しければ None。"""
+    if isinstance(name, str) and re.fullmatch(r"[A-Za-z][A-Za-z ]{0,39}", name.strip()):
+        return None
+    return (f"Google Vids の声は名前で書いてください（{' / '.join(VIDS_VOICES)} など。書かれた値: {name}）。"
+            "数字の style id は AivisSpeech の声です")
 
 
 def is_silent(doc: Any) -> bool:
@@ -425,6 +473,19 @@ def validate_storyboard(doc: Any, base_dir: Path | None = None) -> Report:
     # --- 音なし（silent: true）
     if is_silent(doc) and reel.get("voice"):
         rep.errors.append("[silent] reel: 音なし（silent: true）と voice は一緒に書けません（どちらで作るかが決まらないため）。どちらかを消してください")
+
+    # --- Google Vids の声（原稿が Google に渡る）
+    voice = reel.get("voice") if isinstance(reel.get("voice"), dict) else {}
+    if voice.get("engine") == VIDS_ENGINE:
+        if _version_before(version, VIDS_SINCE):
+            rep.errors.append(f"[version] reel: 声の方法 {VIDS_ENGINE} は {VIDS_SINCE} 以降の台本だけで使えます。"
+                              f"schema_version を {VIDS_SINCE} にしてください")
+        if confidentiality(doc) != GENERAL:
+            rep.errors.append(f"[voice] reel: 声の方法 {VIDS_ENGINE} は、ナレーションの原稿を Google に渡すため、区分が general の台本だけで使えます"
+                              "（この台本は confidential の扱い）。社外秘の台本は engine: aivisspeech にしてください")
+        problems = [vids_speed_error(voice["speed"]) if "speed" in voice else None,
+                    vids_speaker_error(voice["speaker"]) if "speaker" in voice else None]
+        rep.errors += [f"[voice] reel: {p}" for p in problems if p]
 
     # --- 字幕の別表記の段落の番号
     for where, node in _narration_nodes(doc):

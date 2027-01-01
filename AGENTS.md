@@ -56,6 +56,7 @@
 - 台本は仕様（[docs/design/storyboard.md](docs/design/storyboard.md)）に合わせ、**`erkit check` が通るまで直します**
 - **画面を捏造しない**: 実際に撮った画面は `実キャプチャ`、説明図は `説明用再構成図`（`image.label`）。説明図で実際の画面のふりをしない
 - **あり得ない絵を描かない**: 問いの絵（サムネイル）は、描く前に実物の大きさ・前後・光・重さを書き出し、描いた後に同じ項目を見ます。あなたが描いた絵は、別の会話の AI か人にも見てもらいます（[reality.md](docs/design/reality.md)）。見ていない項目を「確かめた」と書きません
+- **声の方法**: 人が関西弁風の声を頼んだときだけ `voice.engine: google-vids`（声は Kori か Romy、速さは 1.0〜1.25 倍）、それ以外は `aivisspeech`。`google-vids` は原稿が Google に渡るので、区分が `general` の台本だけです。Google Vids の画面の操作は人がします（[kansai-voice.md](docs/guide/kansai-voice.md)）
 - 赤枠・矢印の位置は**座標を書かず**、mark の名前で指します（説明図は `data-mark`、撮影は操作定義の `marks`）
 - 数値・事実には根拠を付けます（台本のコメントか、別のファイル）。分からないことは人に聞き、作らない
 - MP4・WAV・.pptx・撮影画像・説明図の PNG を commit しません。秘密情報（パスワード・トークン・個人の情報）を書きません
@@ -79,6 +80,7 @@
 | `erkit make samples/u-value/u-value.storyboard.md --serve samples/u-value/app` | 台本から MP4 まで |
 | `erkit make samples/u-value/u-value.storyboard.md --serve samples/u-value/app --render-mode interactive` | PowerPoint を使わずに MP4 まで（コード描画・字幕と SRT・検証。場面の指定は `scenes/<reel id>/scenes.yaml`） |
 | `erkit make samples/window-condensation/window-condensation-sns.storyboard.md` | 縦長（1080×1920）の SNS 版を MP4 まで（`aspect: "9:16"`。interactive だけ） |
+| `erkit voice vids-export samples/kansai-voice/kansai-voice.storyboard.md` | 関西弁風の声: Google Vids に貼る原稿と手順を書き出す。人が作った MP4 は `erkit voice vids-import` で取り込む |
 | `erkit voice review samples/u-value/u-value.storyboard.md --run output/u-value-run` | 作った後の読みの確かめ（`--run` は `erkit make` の出力フォルダ。表と試聴ページ） |
 
 終了コード（どのコマンドも同じ考え方）:

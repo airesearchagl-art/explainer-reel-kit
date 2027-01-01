@@ -10,6 +10,7 @@ render_mode: interactive       # 縦長は interactive だけ
 aspect: "9:16"                 # 縦長（1080×1920）。必ず引用符で囲む
 output_name: my_explainer_sns
 # silent: true                 # 音なしで作るなら行頭の # を外す（音声合成エンジンを使わない）
+# voice: {engine: google-vids, speaker: Kori}   # 関西弁風の声で作るなら行頭の # を外す（原稿が Google に渡る。docs/guide/kansai-voice.md）
 ---
 
 <!--

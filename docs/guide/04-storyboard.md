@@ -110,6 +110,12 @@ output_name: u_value
 - **建築の台本では、例の辞書 `architecture` を選んでください**（`config\kit.yaml` の `voice.dictionaries: [architecture]`）。既定では使われないため、選ばないと「躯体」「端部」「A3用紙」などが誤って読まれます。辞書が置き換えるのは合成入力だけで、台本・字幕の表記は変わりません
 - 数値は根拠のあるものだけ。製品で変わる値は「目安」「およそ」と言い、範囲で示します
 
+## 声の方法を選ぶ
+
+- **関西弁風にしたいときは Google Vids の声**（`voice.engine: google-vids`）、**それ以外は AivisSpeech**（書かなければこちら）
+- Google Vids の声は、原稿が Google に渡ります。区分が `general` の台本だけで使えます
+- 声の使い分け（Kori・Romy）、速さ、作る手順は [kansai-voice.md](kansai-voice.md)
+
 ## 動画クリップのシーン（画像の代わりに短い動画を見せる）
 
 外観の 10 秒ほどの動画などを、1 シーンの画像の枠の中に流せます（slides・interactive の両方）。台本では**画像のシーンのまま**書き、どの動画を使うかは別のファイル `clips\<reel id>.yaml` に書きます。詳しい決まりは [clips.md](../design/clips.md)。
