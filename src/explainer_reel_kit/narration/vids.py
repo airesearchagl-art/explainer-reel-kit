@@ -54,6 +54,7 @@ STEPS_FILENAME = "手順.md"
 CUTS_FILENAME = "cuts.yaml"
 REREAD_CUTS_FILENAME = "cuts_読み直し.yaml"   # --sentences で取り込んだ分。全部の cuts.yaml は残す
 LISTEN_FILENAME = "listen.html"
+CHANGED_MARK = "同じ音なのに、台本の文が変わっている"
 
 # 切り分け
 MIN_GAP_SEC = 0.15          # 文の切れ目になりうる無音
@@ -157,16 +158,16 @@ def storyboard_sentences(doc: Mapping[str, Any]) -> list[Sentence]:
     return sentences_of([(sid, str(n.get("narration") or "")) for sid, n in nodes])
 
 
-def parse_numbers(text: str, count: int) -> list[int]:
+def parse_numbers(text: str, count: int, flag: str = "--sentences") -> list[int]:
     """``--sentences 3,7-9`` → [3, 7, 8, 9]。"""
     out: set[int] = set()
     for part in text.split(","):
         m = re.fullmatch(r"\s*(\d+)(?:\s*-\s*(\d+))?\s*", part)
         if not m:
-            raise InputError(f"--sentences は 3,7-9 のように書いてください: {text}")
+            raise InputError(f"{flag} は 3,7-9 のように書いてください: {text}")
         a, b = int(m.group(1)), int(m.group(2) or m.group(1))
         if not 1 <= a <= b <= count:
-            raise InputError(f"--sentences の番号は 1〜{count} にしてください: {part.strip()}")
+            raise InputError(f"{flag} の番号は 1〜{count} にしてください: {part.strip()}")
         out |= set(range(a, b + 1))
     return sorted(out)
 
@@ -399,7 +400,51 @@ def load_cuts(path: Path, count: int) -> list[Cut]:
     return out
 
 
+def _cuts_texts(path: Path) -> list[str | None]:
+    """cuts.yaml の行ごとの、その音を作ったときの文（手で書いた行には無い）。"""
+    rows = yaml.safe_load(path.read_text(encoding="utf-8-sig"))["cuts"]
+    return [str(r["text"]) if r.get("text") is not None else None for r in rows]
+
+
 # ------------------------------------------------------------------ 取り込み
+
+def _recordings(voice: Mapping[str, Any] | None) -> dict[str, list[dict[str, Any]]]:
+    """これまでに取り込んだ音の記録: {音の sha256: [{start, end, text, sure}, …]}。
+
+    text はその音を作ったときの台本の文。台本を直した後に同じ音を取り込み直しても、前の文を忘れないために残す。
+    sure は、切れ目の怪しくない（または人が確かめた）取り込みの秒か。
+    """
+    if voice is None:
+        return {}
+    if "recordings" in voice:
+        return {k: [dict(r) for r in v] for k, v in voice["recordings"].items()}
+    out: dict[str, list[dict[str, Any]]] = {}   # この記録が無かったころの voice.json
+    for c in voice["sentences"]:
+        src = c["source"]
+        out.setdefault(src["sha256"], []).append({"start": src["start"], "end": src["end"], "text": c["text"], "sure": not c["doubt"]})
+    return out
+
+
+def _spoken_at(rows: Sequence[Mapping[str, Any]], start: float, end: float, sure_only: bool) -> str | None:
+    """この秒の声を作ったときの文（2 文ぶんを含んでいれば、つないだ文）。記録が無ければ None。"""
+    mid = (start + end) / 2
+    sure = [r for r in rows if r["sure"] and (start <= (r["start"] + r["end"]) / 2 < end or r["start"] <= mid < r["end"])]
+    if sure:
+        return "".join(r["text"] for r in sure)
+    if sure_only:
+        return None
+    # 怪しい切れ目の記録は、同じ切れ目で取り込み直したときだけ信じる
+    return next((r["text"] for r in rows if abs(r["start"] - start) < 0.02 and abs(r["end"] - end) < 0.02), None)
+
+
+def _remember(rows: list[dict[str, Any]], start: float, end: float, text: str, sure: bool, replace: bool) -> None:
+    """記録に足す。確かな秒の記録は、人が --voice-ok で言ったとき（replace）だけ書き換える。"""
+    hit = [r for r in rows if r["start"] < end and start < r["end"]]
+    if any(r["sure"] for r in hit) and not replace:
+        return
+    rows[:] = sorted([r for r in rows if r not in hit] + [{"start": start, "end": end, "text": text, "sure": sure}],
+                     key=lambda r: r["start"])
+
 
 def _db(x: float) -> float:
     return 20 * math.log10(max(x, 1e-6))
@@ -464,10 +509,11 @@ class Imported:
 
 def import_audio(doc: Mapping[str, Any], source: Path, out: Path, settings: VidsSettings, *,
                  numbers: Sequence[int] | None = None, start: float | None = None, end: float | None = None,
-                 cuts: Path | None = None, force: bool = False, ffmpeg: str = "ffmpeg") -> Imported:
+                 cuts: Path | None = None, voice_ok: Sequence[int] = (), force: bool = False, ffmpeg: str = "ffmpeg") -> Imported:
     """Google Vids で作った音を文ごとに分け、``clips/`` と ``voice.json`` に置く。
 
     numbers: その文だけを差し替える（音には、その文だけが順に入っている）。ほかの文は前の音のまま。
+    voice_ok: 前と同じ音で台本の文だけを変えたが、今の文と声が合っていると人が聞いて確かめた文。
     """
     require_general(doc)
     if not source.is_file():
@@ -503,6 +549,10 @@ def import_audio(doc: Mapping[str, Any], source: Path, out: Path, settings: Vids
             raise InputError(f"取り込んである声は {previous.get('voice')} です。{settings.speaker} の文を混ぜられません: {out}")
         _refuse_left_doubtful(out, previous, sents, numbers)
 
+    outside = sorted(set(voice_ok) - {s.no for s in targets})
+    if outside:
+        raise InputError(f"--voice-ok の番号は、今回取り込む文にしてください: {','.join(map(str, outside))}")
+
     _mkdir(out / "clips")
     offset = start or 0.0
     with tempfile.TemporaryDirectory() as tmp:
@@ -527,9 +577,12 @@ def import_audio(doc: Mapping[str, Any], source: Path, out: Path, settings: Vids
         margin = (LEAD_SEC, TAIL_SEC)
 
     shifted = any(c.marks for c in spans)   # 切れ目が 1 か所でも怪しければ、この音の文は全部ずれているかもしれない
-    old = [] if previous is None else previous["sentences"]
+    recordings = _recordings(previous)
+    known_rows = recordings.setdefault(digest, [])
+    before = [dict(r) for r in known_rows]
+    asked = _cuts_texts(cuts) if cuts is not None else [None] * len(targets)
     made: dict[int, dict[str, Any]] = {}
-    for s, c in zip(targets, spans):
+    for s, c, row_text in zip(targets, spans, asked):
         a = max(0, int((c.start - margin[0]) * rate))
         b = min(total, int((c.end + margin[1]) * rate))
         clip = _clip(samples, a, b)
@@ -538,18 +591,22 @@ def import_audio(doc: Mapping[str, Any], source: Path, out: Path, settings: Vids
         if peak < -60:
             raise InputError(f"{s.no} 番の文（{s.text}）の区間に声がありません: {c.start + offset:.2f}〜{c.end + offset:.2f} 秒")
         marks = list(c.marks)
-        if s.text not in {o["text"] for o in old} and any(
-                o["source"]["sha256"] == digest and o["source"]["start"] < (a + b) / 2 / rate + offset < o["source"]["end"] for o in old):
-            marks.append("同じ音なのに、台本の文が変わっている")
+        begin, finish = round(a / rate + offset, 3), round(b / rate + offset, 3)
+        spoken = row_text or _spoken_at(before, begin, finish, sure_only=cuts is not None) or s.text
+        if s.no in voice_ok:
+            spoken = s.text
+        if spoken != s.text:   # --cuts では消さない（切れ目を確かめただけで、変えた文と声が合うかは別のこと）
+            marks.append(CHANGED_MARK)
+        _remember(known_rows, begin, finish, spoken, not shifted, s.no in voice_ok)
         name = f"clips/{s.no:03d}-{hashlib.sha256(data).hexdigest()[:10]}.wav"
         _atomic_write(out / name, data)
         made[s.no] = {"text": s.text, "clip": name, "sec": round(len(clip) / rate, 3),
                       "level_db": level, "peak_db": peak,
-                      "source": {"name": source.name, "sha256": digest,
-                                 "start": round(a / rate + offset, 3), "end": round(b / rate + offset, 3)},
+                      "source": {"name": source.name, "sha256": digest, "start": begin, "end": finish}, "spoken": spoken,
                       "marks": marks, "doubt": shifted or bool(marks)}
     voice = {"format": VOICE_FORMAT, "version": VOICE_VERSION, "engine": VIDS_ENGINE, "reel_id": doc["reel"]["id"],
              "voice": settings.speaker, "last_import": {"source": source.name, "sentences": sorted(set(numbers)) if numbers else None},
+             "recordings": recordings,
              "sentences": [{"no": s.no, "id": s.label, **{k: v for k, v in (made.get(s.no) or kept[s.no]).items()
                                                           if k not in ("no", "id")}} for s in sents]}
     _write_text(out / VOICE_FILENAME, json.dumps(voice, ensure_ascii=False, indent=2) + "\n")
@@ -598,12 +655,24 @@ def _recheck_command(folder: Path, voice: Mapping[str, Any], speaker: str, story
     command = ["erkit", "voice", "vids-import", str(storyboard), str(last["source"]), "--speaker", speaker,
                "--vids-dir", str(folder), "--cuts", str(Path(folder) / _cuts_name(numbers))]
     command += ["--sentences", ",".join(map(str, numbers))] if numbers else ["--force"]
+    changed = [c["no"] for c in voice["sentences"] if CHANGED_MARK in c["marks"]]
+    if changed:
+        command += ["--voice-ok", ",".join(map(str, changed))]
     return " ".join(quote_arg(c) for c in command)
 
 
 def recheck_text(folder: Path, voice: Mapping[str, Any], speaker: str, storyboard: Path | str) -> str:
     """印の付いた取り込みの後にすること。"""
     numbers = voice["last_import"]["sentences"]
+    marks = {m for c in voice["sentences"] for m in c["marks"]}
+    if marks == {CHANGED_MARK}:
+        changed = [c["no"] for c in voice["sentences"] if c["marks"]]
+        remake = ("全部の文を作り直し、--force で" if len(changed) == len(voice["sentences"]) else
+                  f"その文を Google Vids で作り直し、--sentences {','.join(map(str, changed))} で")
+        return (f"{','.join(map(str, changed))} 番は、声を作った後に台本の文が変わったか、順番が入れ替わっています。"
+                f"{remake}取り込んでください（--cuts は付けない）。"
+                f"{Path(folder) / LISTEN_FILENAME} で聞いて、前の声のままで今の文と合っていたら、次で取り込み直すと進めます"
+                "（動画は保存した場所のパスに）: " + _recheck_command(folder, voice, speaker, storyboard))
     again = f"同じ番号（--sentences {','.join(map(str, numbers))}）で" if numbers else "--force を付けて"
     return (f"{Path(folder) / LISTEN_FILENAME} で、印の無い文も含めて全部聞いてください。"
             f"文が抜けていたり、順番が違ったりしたら、Google Vids で作り直して{again}取り込みます（--cuts は付けない）。"
@@ -665,10 +734,14 @@ def _check_cuts_source(path: Path, source: Path, digest: str) -> None:
 
 
 def _cuts_text(source: Path, digest: str, targets: Sequence[Sentence], made: Mapping[int, Mapping[str, Any]]) -> str:
-    rows = "".join(f"  - {{start: {made[s.no]['source']['start']:.2f}, end: {made[s.no]['source']['end']:.2f}}}"
-                   f"   # {s.no}（{s.label}）{s.text}\n" for s in targets)
+    def row(s: Sentence) -> str:
+        c = made[s.no]
+        now = "" if c["spoken"] == s.text else f"　今の台本: {s.text}"
+        return (f"  - {{start: {c['source']['start']:.2f}, end: {c['source']['end']:.2f}, "
+                f"text: {json.dumps(c['spoken'], ensure_ascii=False)}}}   # {s.no}（{s.label}）{now}\n")
+    rows = "".join(row(s) for s in targets)
     return (f"# {source.name} を文ごとに分けた秒。全部の文を聞いて、切れ目がずれていたら秒を直し、--cuts にこのファイルを渡して取り込み直す\n"
-            "# --cuts で取り込むと、聞いて確かめた切れ目として扱い、怪しい所の印を付けない\n"
+            "# --cuts で取り込むと、聞いて確かめた切れ目として扱い、切れ目の印を付けない。text は声を作ったときの文なので、直さない\n"
             f'source_sha256: "{digest}"\n'
             f"cuts:\n{rows}")
 
