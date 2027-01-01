@@ -20,6 +20,7 @@
 | `window-condensation.storyboard.md` | 台本（intro・5 シーン・outro）。解説のひな形から作った |
 | `diagrams/s01_question.html`・`s02_flow.html`・`s03_conditions.html`・`s04_moisture.html`・`s05_reduce.html` | 説明図。[部品の見本](../_parts/README.md)を写して書き換え、共通の CSS（`../../_shared/diagram.css`）を読む |
 | `window-condensation.points.yaml`・`stills/question.html` | 要点シートと、[問いの絵](../../docs/design/still.md)（サムネイル・投稿の絵）の HTML。共通の CSS（`../../_shared/still.css`）を読む |
+| `stills/question.reality.yaml` | 問いの絵の[確認の記録](../../docs/design/reality.md)（実物の大きさ・前後・光・重さと、描いた後に見た結果）。`question.html` を変えたら、見直して書き直す |
 | `SOURCES.md` | 使った数値・事実と根拠（資料名・URL・確かめた日）。確かめた資料に無い数値（ガラスの種類ごとの性能など）は使っていない |
 
 ## 作り方の順番
