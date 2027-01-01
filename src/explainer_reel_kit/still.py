@@ -4,6 +4,7 @@
 - 文は要点シート ``<id>.points.yaml``（``explainer-reel-kit/points@1``）に書き、HTML は ``data-point="名前"`` で受け取る
 - **答えは絵に出さない**（HTML が ``answer`` を求めたら止める）。来歴の表示（label）は必ず出す
 - **社外に出すための絵なので、``confidentiality: general`` と書いた題材だけ**を描く。同じ題材の台本が general でなければ止める
+- 物理や自然に反した絵にしないための記録（``<絵>.reality.yaml``）が無い・古いときは知らせる（``reality.py``。絵の正しさは判定しない）
 - 説明図と同じく、ネットワークを止めたブラウザで描く。書体は同梱の Noto Sans JP（OS の差で絵が変わらない）
 
 書き方は ``docs/design/still.md``。共通の CSS は ``samples/_shared/still.css``。
@@ -21,6 +22,7 @@ from typing import Any, Callable
 import yaml
 
 from . import browser as br
+from . import reality
 from . import storyboard as sb
 
 FORMAT = "explainer-reel-kit/points@1"
@@ -73,6 +75,10 @@ MEASURE_JS = """() => [...document.querySelectorAll('[data-point]')].map(el => {
 
 class StillError(Exception):
     """要点シート・HTML の不備や区分のため、描き始められない。"""
+
+
+class NotReviewed(Exception):
+    """``--strict``: 絵の確認の記録がそろっていないので、仕上げとして書き出さない。"""
 
 
 # ---------------------------------------------------------------- 要点シート
@@ -199,8 +205,12 @@ def run_still(
     channel: str | None = None,
     executable: str | None = None,
     log: Callable[[str], None] = print,
+    strict: bool = False,
 ) -> dict[str, Any]:
-    """問いの絵を書き出して結果 dict を返す（結果 JSON も保存する）。始められない不備は StillError。"""
+    """問いの絵を書き出して結果 dict を返す（結果 JSON も保存する）。始められない不備は StillError。
+
+    ``strict`` なら、絵の確認の記録がそろっていない絵があるとき、描く前に NotReviewed で止める。
+    """
     points_path = Path(points_path)
     points = load_points(points_path)
     folder = points_path.resolve().parent
@@ -218,6 +228,9 @@ def run_still(
                 jobs.append((sid, src, shape, still_texts(points, spec)))
     if not jobs:
         raise StillError("書き出す絵がありません（--shape が、要点シートの shapes に無い形です）")
+    reviews = {sid: reality.review(src) for sid, src in {sid: src for sid, src, *_ in jobs}.items()}
+    if strict and any(r["problems"] for r in reviews.values()):
+        raise NotReviewed("\n".join(f"  {sid}: {t}" for sid, r in reviews.items() for t in r["problems"]))
     out_root = Path(out_root) if out_root else folder / "output"
     out_root.mkdir(parents=True, exist_ok=True)
 
@@ -248,6 +261,7 @@ def run_still(
         "ok": sum(r["status"] == "ok" for r in results),
         "failed": sum(r["status"] == "failed" for r in results),
         "stills": results,
+        "reality": reviews,
     }
     (out_root / RESULT_NAME).write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return summary
@@ -346,6 +360,8 @@ def register(sub) -> None:
     p.add_argument("--scale", type=int, choices=SCALES, default=2, help="大きさの倍率（既定 2 ＝ 横長で 3840×2160）")
     p.add_argument("--format", choices=list(FORMATS), default="png", help="画像の形式（既定 png。軽くしたいときは jpeg）")
     p.add_argument("--overview", type=Path, metavar="PNG", help="書き出した絵を並べた確認画像も書く")
+    p.add_argument("--strict", action="store_true",
+                   help="仕上げ用: 絵の確認の記録（<絵>.reality.yaml）がそろっていなければ、描かずに終了コード 1")
     p.add_argument("--channel", help="インストール済みのブラウザを使う（msedge / chrome）")
     p.add_argument("--executable", help="ブラウザの実行ファイルのパス")
     p.set_defaults(func=_cmd)
@@ -355,11 +371,20 @@ def _cmd(args) -> int:
     import sys
 
     try:
-        res = run_still(args.points, args.out, args.only, args.shape, args.scale, args.format, args.channel, args.executable)
+        res = run_still(args.points, args.out, args.only, args.shape, args.scale, args.format, args.channel, args.executable,
+                        strict=args.strict)
+    except NotReviewed as e:
+        print(f"ERROR 絵の確認の記録がそろっていないので、描いていません（--strict）\n{e}", file=sys.stderr)
+        return 1
     except StillError as e:
         print(f"ERROR {e}", file=sys.stderr)
         return 2
     print(f"問いの絵 {res['ok']} 枚 / 失敗 {res['failed']} 枚 → {Path(res['out_root']) / RESULT_NAME}")
+    for sid, rev in res["reality"].items():
+        for text in rev["problems"] + rev["notes"]:
+            print(f"注意: [絵の確認] {sid}: {text}", file=sys.stderr)
+        if rev["problems"]:
+            print(f"注意: [絵の確認] {sid}: いまの HTML の印（html_sha256）は {rev['html_sha256']}", file=sys.stderr)
     if args.overview:
         try:
             build_overview(res, args.overview)

@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/airesearchagl-art/explainer-reel-kit/blob/main/src/explainer_reel_kit/data/schema/reality.schema.json",
+  "title": "explainer-reel-kit 絵の確認の記録",
+  "description": "問いの絵 1 つ分の「描く前に決めたこと」と「描いた後に見た結果」。絵の HTML の隣に <名前>.reality.yaml で置く（docs/design/reality.md）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "before"],
+  "properties": {
+    "format": {"const": "explainer-reel-kit/reality@1"},
+    "before": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scene", "sizes", "layers", "light", "support", "topics", "changed"],
+      "properties": {
+        "scene": {"$ref": "#/$defs/text", "description": "何が、どこで、いつ起きているか。どこから見ているか"},
+        "sizes": {
+          "type": "array", "minItems": 2,
+          "description": "主役と、そばの物の実物の大きさ",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["what", "mm"],
+            "properties": {
+              "what": {"$ref": "#/$defs/text"},
+              "mm": {
+                "description": "実物の大きさ。幅があるときは [最小, 最大]",
+                "oneOf": [
+                  {"type": "number", "exclusiveMinimum": 0},
+                  {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "exclusiveMinimum": 0}}
+                ]
+              },
+              "px": {"type": "number", "exclusiveMinimum": 0, "description": "同じ所を絵の上で測った大きさ（1 つの形の中で測る）"},
+              "depth": {"$ref": "#/$defs/text", "description": "奥行きの違う物を分ける名前。同じ名前（省略どうしも）の物だけを比べる"},
+              "source": {"$ref": "#/$defs/text", "description": "実物の大きさの出典。確かめていなければ、そう書く"}
+            }
+          }
+        },
+        "layers": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/text"}, "description": "手前から順に"},
+        "light": {"$ref": "#/$defs/text", "description": "光の来る方向、明るい面、影の落ちる側"},
+        "support": {"$ref": "#/$defs/text", "description": "何に支えられているか。水や空気の動く向き"},
+        "topics": {"type": "array", "items": {"$ref": "#/$defs/text"}, "description": "題材で足す項目。なければ []"},
+        "changed": {
+          "type": "array",
+          "description": "わざと現実と変える所。なければ []",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["what", "why", "told"],
+            "properties": {
+              "what": {"$ref": "#/$defs/text"},
+              "why": {"$ref": "#/$defs/text"},
+              "told": {"$ref": "#/$defs/text", "description": "見る人への知らせ方（絵の上の言葉・印、投稿の文）"}
+            }
+          }
+        }
+      }
+    },
+    "after": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["html_sha256", "date", "by", "results"],
+      "properties": {
+        "html_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "見た絵の HTML の印。still-result.json の reality に出る"},
+        "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "見た日"},
+        "by": {"enum": ["other", "author"], "description": "other = 描いた担当とは別の人・別の会話の AI、author = 描いた担当"},
+        "results": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sizes", "layers", "light", "support", "topics", "changed"],
+          "properties": {
+            "sizes": {"$ref": "#/$defs/result"},
+            "layers": {"$ref": "#/$defs/result"},
+            "light": {"$ref": "#/$defs/result"},
+            "support": {"$ref": "#/$defs/result"},
+            "topics": {"$ref": "#/$defs/result"},
+            "changed": {"$ref": "#/$defs/result"}
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "text": {"type": "string", "pattern": "\\S", "maxLength": 400},
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["result", "how"],
+      "properties": {
+        "result": {"enum": ["ok", "changed", "ng", "unknown"]},
+        "how": {"$ref": "#/$defs/text", "description": "見た方法と、分かったこと"}
+      }
+    }
+  }
+}
