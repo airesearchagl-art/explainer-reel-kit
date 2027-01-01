@@ -28,6 +28,7 @@ Markdown で書くときは、先頭の `---` で囲んだ部分が `reel`、`##
 | `render_mode` | 映像の作り方。`slides`（PowerPoint で書き出す。今までの経路）/ `interactive`（場面の指定で 1 フレームずつ描き、字幕を付ける。PowerPoint を使わない）。省略は `slides`。`erkit make --render-mode` が台本より優先。`kit-1.2.0` から |
 | `aspect` | 画面の形。`"16:9"`（横長 1920×1080。省略はこれ）/ `"9:16"`（縦長 1080×1920。`kit-1.3.0` から、`render_mode: interactive` だけ）。引用符で囲む。配置は [interactive.md](interactive.md) の「縦長」 |
 | `output_name` | .pptx / .mp4 のファイル名（拡張子なし） |
+| `silent` | 任意。`true` なら**音なし**で作る（`kit-1.3.0` から。省略は声あり）。音声合成エンジンを使わず、ナレーションの文は字幕と場面の長さにだけ使う。`voice` とは一緒に書けない。`erkit make --silent` でも選べる（[make.md](make.md) の「音なし」） |
 | `voice` | 任意。`engine`（いまは `aivisspeech`）、`speaker`（声）、`speed`、`volume` |
 
 ## 社外秘の区分（confidentiality）
@@ -108,6 +109,7 @@ JSON の台本では、その場所の `subtitles` に `[{"paragraph": 段落の
 | `[kit]` | キットで使えないもの（SketchUp・カタログ） | 不合格 |
 | `[version]` | kit-1.0.0 の項目を 1.0.0 / 1.1.0 の台本で使っている、`kind: explainer` を kit-1.1.0 より前の版で使っている、`render_mode`・`subtitles`・`slot_sec` を kit-1.2.0 より前の版で使っている | 不合格 |
 | `[aspect]` | 縦長（`aspect: "9:16"`）なのに `render_mode: interactive` が無い（PowerPoint のスライドは横長のため） | 不合格 |
+| `[silent]` | 音なし（`silent: true`）と `voice` を一緒に書いている | 不合格 |
 | `[subtitles]` | 字幕の別表記の段落の番号が原稿に無い・重複 | 不合格 |
 | `[recipe]` | 存在しないレシピ名 | 不合格 |
 | `[scenes]` | シーンが 0 件 | 不合格 |
@@ -134,5 +136,5 @@ JSON の台本では、その場所の `subtitles` に `[{"paragraph": 段落の
 - 列挙値の追加・任意の項目の追加はマイナー（`kit-1.1.0`）、必須の項目の追加・意味の変更はメジャー（`kit-2.0.0`）
 - `kit-1.1.0`: `kind` に `explainer` を足した（列挙値の追加）。kit-1.0.0 の台本はそのまま通る
 - `kit-1.2.0`: 任意の項目 `reel.render_mode`・`subtitles`・`slot_sec` を足した。kit-1.1.0 以前の台本はそのまま通る（新しい項目を使うときだけ版を上げる）
-- `kit-1.3.0`: `aspect` に `"9:16"`（縦長）を足した（列挙値の追加）。kit-1.2.0 以前の台本はそのまま通る
+- `kit-1.3.0`: `aspect` に `"9:16"`（縦長）を、任意の項目 `reel.silent`（音なし）を足した。kit-1.2.0 以前の台本はそのまま通る
 - 読める版を減らすときはメジャー

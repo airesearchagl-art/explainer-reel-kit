@@ -56,7 +56,7 @@ from ..narration.errors import NarrationError
 from ..narration.fit import fit_slots, slot_seconds
 from ..narration.synth import parse_input, run_synth
 from ..narration.textproc import PronunciationDictionary
-from ..narration.tts import TTSEngine, get_engine
+from ..narration.tts import SILENT_ENGINE, TTSEngine, get_engine
 from .assets import AssetsError, resolve_assets, stage_assets
 from .mux import MuxError, mux
 
@@ -75,6 +75,7 @@ STAGE_TITLES = {
     "mux": "音声の合成",
     "verify": "検証",
 }
+SILENT_VOICE_TITLE = "音なし（音声合成エンジンを使わず、文の時刻だけを決める）"
 INTERACTIVE_TITLES = {"export": "書き出し（コード描画。PowerPoint を使わない）", "verify": "検証（interactive）"}
 JST = timezone(timedelta(hours=9))
 
@@ -128,6 +129,7 @@ class MakeOptions:
     url_map: list[tuple[str, str]] = _flag("--url-map", default_factory=list)
     channel: str | None = _flag("--channel")
     executable: str | None = _flag("--executable")
+    silent: bool = _flag("--silent", False)   # 音なし（音声合成エンジンを使わない）。台本の reel.silent でも
     engine: str | None = _flag("--engine")
     engine_url: str | None = _flag("--engine-url")
     speaker: int | None = _flag("--speaker")
@@ -256,11 +258,14 @@ class Maker:
                 self.doc, default_speaker=self.cfg.voice_speaker, default_engine=self.cfg.voice_engine)
         except AdapterError as e:
             raise MakeError(str(e)) from e
+        self.silent, self.silent_source = self._resolve_silent()
         if opts.speaker is not None:
             self.narration_input["speaker"] = opts.speaker
-        self.speaker = self.narration_input["speaker"]
+        self.speaker: int | None = self.narration_input["speaker"]
         self.engine_name = opts.engine or self.narration_input.get("engine") or self.cfg.voice_engine
         self.credit = self.cfg.credit_for(self.speaker)
+        if self.silent:   # 声が無いので、声・エンジン・クレジットは記録に書かない
+            self.speaker, self.engine_name, self.credit = None, SILENT_ENGINE, None
         if opts.reuse_run is not None and not (Path(opts.reuse_run) / "work" / "narration" / "durations.json").is_file():
             raise MakeError(f"--reuse-run のフォルダに work/narration/durations.json がありません: {opts.reuse_run}")
         self.out_dir: Path | None = None
@@ -295,6 +300,8 @@ class Maker:
         return INTERACTIVE_STAGES if self.interactive else STAGES
 
     def title(self, name: str) -> str:
+        if name == "voice" and self.silent:
+            return SILENT_VOICE_TITLE
         return (INTERACTIVE_TITLES.get(name) if self.interactive else None) or STAGE_TITLES[name]
 
     def stage_needed(self, name: str) -> tuple[bool, str]:
@@ -365,7 +372,9 @@ class Maker:
 
     def network_checks(self, stages: Sequence[str]) -> list[dict[str, Any]]:
         checks: list[dict[str, Any]] = []
-        if "voice" in stages:
+        if "voice" in stages and self.silent:
+            checks.append({"item": "音声", "value": "なし（音声合成エンジンを使わない）", "ok": True})
+        elif "voice" in stages:
             url = self.engine_url()
             checks.append({"item": f"音声合成エンジン（{self.engine_name}）", "value": url, "ok": is_local_url(url)})
         run_capture = "capture" in stages and self.stage_needed("capture")[0]
@@ -436,7 +445,7 @@ class Maker:
         if "capture" in stages and self.stage_needed("capture")[0]:
             out.append(("Web の操作定義", None if self.actions_path.is_file() else
                         f"{self.actions_path} がありません（erkit record で作るか、--actions で指定）"))
-        if "voice" in stages:
+        if "voice" in stages and not self.silent:
             try:
                 eng = self.engine()
                 eng.check()
@@ -470,7 +479,8 @@ class Maker:
             "capture": (str(self.actions_path), str(self.captures_dir)),
             "diagram": (", ".join((s.get("capture") or {}).get("src", "") for s in diagram_scenes(self.doc)), str(work / "diagram")),
             "assets": ("撮影・説明図・台本のフォルダ", str(work / "assets")),
-            "voice": (f"{self.engine_name} {self.engine_url()}・声 {self.speaker}", str(work / "narration" / "durations.json")),
+            "voice": ("台本（音なし）" if self.silent else f"{self.engine_name} {self.engine_url()}・声 {self.speaker}",
+                      str(work / "narration" / "durations.json")),
             "deck": ("台本・素材・durations.json", str(Path(out) / f"{self.stem}.pptx")),
             "export": ("PowerPoint（COM）", str(work / f"{self.stem}.silent.mp4")),
             "clips": (f"{work / (self.stem + '.silent.mp4')}・{self.clips_path}",
@@ -520,6 +530,45 @@ class Maker:
             if w in head:
                 head.remove(w)
         self.run["warnings"] = head + keep_tail
+
+    def _resolve_silent(self) -> tuple[bool, str]:
+        """音なしで作るか: ``--silent`` か台本の ``reel.silent: true`` のときだけ。声の指定と一緒なら止める。
+
+        ``--from`` は前回と同じにする（声ありの続きを音なしで、音なしの続きを声ありで作らない）。
+        """
+        source = "command" if self.o.silent else "storyboard" if sb.is_silent(self.doc) else "default"
+        silent = source != "default"
+        if silent:
+            given = [flag for flag, v in (("--engine", self.o.engine), ("--engine-url", self.o.engine_url),
+                                          ("--speaker", self.o.speaker), ("--dictionary", self.o.dictionaries),
+                                          ("--reuse-run", self.o.reuse_run)) if v is not None]
+            if given:
+                raise MakeError(f"音なし（{'--silent' if self.o.silent else '台本の silent: true'}）と {'・'.join(given)} は"
+                                "一緒に指定できません（声を使わないため）。どちらかを外してください")
+        if self.o.from_stage is None:
+            return silent, source
+        try:
+            d = self._previous_run()
+        except MakeError:
+            return silent, source   # 前回の実行が無い。記録を作る所で同じ理由で止まる
+        try:
+            prev = bool((json.loads((d / "run.json").read_text(encoding="utf-8")).get("silent") or {}).get("value"))
+        except (OSError, json.JSONDecodeError) as e:
+            raise MakeError(f"前回の実行の記録を読めません: {d / 'run.json'}: {e}") from e
+        if prev != silent:
+            raise MakeError(f"前回の実行（{d}）は{'音なし' if prev else '声あり'}で、今回の指定は{'音なし' if silent else '声あり'}です。"
+                            + ("前回と同じに作るなら --silent を付けてください。" if prev else "")
+                            + f"変えるなら、--from を付けずに新しい出力フォルダで作り直してください（{d} は書き換えていません）")
+        return silent, source
+
+    def silent_source_text(self) -> str:
+        return {"command": "--silent", "storyboard": "台本の silent: true"}.get(self.silent_source, "既定")
+
+    def voice_text(self) -> str:
+        """表示に使う、声の説明。"""
+        if self.silent:
+            return f"なし（{self.silent_source_text()}。音声合成エンジンを使わない）"
+        return f"{self.speaker}（{self.engine_name} {self.engine_url()}）" + (f"　クレジット: {self.credit}" if self.credit else "")
 
     def _resume_render_mode(self) -> None:
         """--from: 作り方は前回の run.json の render_mode を使う。--render-mode が前回と違えば止める（何も書き換えない）。"""
@@ -621,7 +670,8 @@ class Maker:
             confidentiality=self.confidentiality,
             offline=self.o.offline,
             network_checks=network,
-            engine={"name": self.engine_name, "url": self.engine_url()},
+            silent={"value": self.silent, "source": self.silent_source},
+            engine=None if self.silent else {"name": self.engine_name, "url": self.engine_url()},
             render_mode={"mode": self.render_mode, "source": self.render_mode_source},
             speaker=self.speaker, credit=self.credit,
             prereq=prereq, command=self.command(),
@@ -636,14 +686,15 @@ class Maker:
         self.log(f"[make] {self.storyboard}（{self.reel_id}、区分: {self.confidentiality}）")
         network = self.guard_network(stages)
         self.log(f"[make] 映像の作り方: {self.render_mode}（{self.mode_source_text()}）")
+        if self.silent:
+            self.log(f"[make] 音声: なし（{self.silent_source_text()}）。ナレーションの文は、字幕と場面の長さにだけ使います")
         scenes_check = self.precheck(stages)
         self.precheck_clips(stages)
 
         if self.o.dry_run:
             self.log("[dry-run] 何も実行しません")
             self.log(f"  出力先のルート: {self.output_root}　撮影素材: {self.captures_dir}")
-            self.log(f"  声: {self.speaker}（{self.engine_name} {self.engine_url()}）"
-                     + (f"　クレジット: {self.credit}" if self.credit else ""))
+            self.log(f"  声: {self.voice_text()}")
             names = [label for label, _ in self.checks(stages)] if self.h.checks else None
             self.log("  実行の前に確かめるもの: " + ("、".join(names) if names else
                      ("ブラウザ・操作定義・音声合成エンジンと声・コード描画（Pillow・書体）・ffmpeg のうち、残りの段に要るもの"
@@ -798,6 +849,8 @@ class Maker:
         files = self.run.get("files") or {}
         names = [("mp4", "動画"), ("pptx", "直すための PowerPoint"), ("srt", "字幕（SRT）")]
         out = [f"{label}: {files[key]}" for key, label in names if files.get(key)]
+        if self.silent and files.get("mp4"):
+            out.append(f"音声: なし（{self.silent_source_text()}）")
         ver = (self.run.get("stages") or {}).get("verify") or {}
         if ver.get("report") or ver.get("error"):
             state = "ok" if ver.get("ok") else ("要確認: " + "・".join(ver.get("failed") or []) if ver.get("failed")
@@ -955,6 +1008,8 @@ class Maker:
     def _stage_voice(self) -> dict[str, Any]:
         path = self.work / "narration-input.json"
         path.write_text(json.dumps(self.narration_input, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        if self.silent:
+            return self._silent_voice()
         dictionary, dict_paths = self._dictionary()
         narration = parse_input(self.narration_input)
         out = self.work / "narration"
@@ -968,6 +1023,20 @@ class Maker:
         slots = slot_seconds(self.doc)  # 固定尺の枠: 表示秒を枠にし、超えるなら無音を詰める。収まらなければ止める
         if slots:
             info["slots"] = fit_slots(out, slots, speed=narration.speed, log=lambda m: self.log(f"[voice] {m}"))
+            durations = json.loads((out / "durations.json").read_text(encoding="utf-8"))
+        info["slides_sec"] = round(sum(i["slide_sec"] for i in durations["items"]), 2)
+        return info
+
+    def _silent_voice(self) -> dict[str, Any]:
+        """音なし: 文の時刻だけを決める（無音の WAV と durations.json）。音声合成エンジンにはつながない。"""
+        from ..narration.silent import make_silent
+
+        out = self.work / "narration"
+        slots = slot_seconds(self.doc)
+        durations = make_silent(parse_input(self.narration_input), out, slots=slots, log=lambda m: self.log(f"[voice] {m}"))
+        info: dict[str, Any] = {"silent": True, "durations": str(out / "durations.json")}
+        if slots:   # 枠いっぱいに作ってあるので、詰めない。スライドの秒を枠にする
+            info["slots"] = fit_slots(out, slots, log=lambda m: self.log(f"[voice] {m}"))
             durations = json.loads((out / "durations.json").read_text(encoding="utf-8"))
         info["slides_sec"] = round(sum(i["slide_sec"] for i in durations["items"]), 2)
         return info
@@ -1093,6 +1162,12 @@ class Maker:
         self.run["warnings"] += res.warnings
         for line in res.info:
             self.log(f"[mux] {line}")
+        spoken = any(str(i.get("text") or "").strip() for i in self.narration_input.get("items") or [])
+        if not self.silent and spoken and (res.loudness or {}).get("skipped"):   # 声が入るはずなのに無音
+            msg = ("声ありで作りましたが、ナレーションのトラックが無音です。音声合成エンジンと声を確かめてください"
+                   "（音なしで作るなら --silent か、台本に silent: true）")
+            self.run["warnings"].append(msg)
+            self.log(f"[mux] 注意: {msg}")
         self.run["files"]["mp4"] = str(final)
         return {"mp4": str(final), "expected_sec": res.expected_sec, "video_sec": res.output_video_sec,
                 "audio_sec": res.output_audio_sec, "morph_count": res.morph_count,

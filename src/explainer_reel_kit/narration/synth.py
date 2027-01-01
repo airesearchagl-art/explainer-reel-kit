@@ -26,7 +26,7 @@ from jsonschema import Draft202012Validator
 
 from ..interrupt import hold_interrupt
 from .errors import EngineError, InputError, OutputError, OverwriteRefusedError
-from .tts import DEFAULT_ENGINE, TTSEngine
+from .tts import DEFAULT_ENGINE, SILENT_ENGINE, TTSEngine
 from .textproc import DEFAULT_MAX_CHARS, PronunciationDictionary, split_chunk_sentences, split_paragraph_chunks
 from .wavutil import WavInfo, concat, engine_wav_info, read_info
 
@@ -190,8 +190,11 @@ def synthesized_record(record: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _load_previous(path: Path, log: Callable[[str], None]) -> tuple[dict[str, dict[str, Any]], Any]:
+def _load_previous(path: Path, log: Callable[[str], None], *, silent: bool = False) -> tuple[dict[str, dict[str, Any]], Any]:
     """Records of the previous run, and the previous format version.
+
+    Records of a silent run (narration/silent.py) are not reused by a run with a voice, nor the other way round: the
+    hashes do not know which engine made the WAV, so a voiced video would silently get silent audio.
 
     Records of another format version are not reused: their synth_hash is
     computed differently, so the WAVs cannot be proven identical.
@@ -207,6 +210,9 @@ def _load_previous(path: Path, log: Callable[[str], None]) -> tuple[dict[str, di
         log(f"warning: 既存の {path.name} を読めないため、過去の記録なしとして扱います: {cause}")
         return {}, None
     if version != DURATIONS_VERSION:
+        return {}, version
+    if (data.get("engine") == SILENT_ENGINE) != silent:
+        log(f"note: {path} は{'声あり' if silent else '音なし'}で作った記録のため、使い回しません")
         return {}, version
     return records, version
 
@@ -312,6 +318,7 @@ def run_synth(
     force: bool = False,
     max_chars: int = DEFAULT_MAX_CHARS,
     reuse_from: str | Path | None = None,
+    fresh: bool = False,
     log: Callable[[str], None] = print,
 ) -> dict[str, Any]:
     """Generate ``<id>.wav`` for each item and write ``durations.json``.
@@ -324,6 +331,7 @@ def run_synth(
     - When an item has to be made again, only its changed chunks are sent to the engine: the audio of a chunk
       whose chunk_hash is unchanged is cut from the previous WAV of the same item (in ``out_dir``, read before it
       is overwritten) or from any WAV of ``reuse_from``. The records say which paragraphs were synthesized.
+    - ``fresh``: ignore the records of the previous run in ``out_dir`` (every item is made again).
     - durations.json is rewritten after every generated item, so an interrupted
       run still leaves records that let the next run skip finished items.
     """
@@ -334,7 +342,8 @@ def run_synth(
     except OSError as cause:
         raise OutputError(f"出力フォルダを作成できません: {out_dir}: {cause}") from cause
     durations_path = out_dir / DURATIONS_FILENAME
-    previous, previous_version = _load_previous(durations_path, log)
+    silent = engine.name == SILENT_ENGINE
+    previous, previous_version = ({}, None) if fresh else _load_previous(durations_path, log, silent=silent)
 
     source_dir: Path | None = Path(reuse_from) if reuse_from else None
     source: dict[str, dict[str, Any]] = {}
@@ -344,7 +353,7 @@ def run_synth(
         elif not (source_dir / DURATIONS_FILENAME).is_file():
             raise InputError(f"使い回す WAV の記録（{DURATIONS_FILENAME}）がありません: {source_dir}")
         else:
-            source, source_version = _load_previous(source_dir / DURATIONS_FILENAME, log)
+            source, source_version = _load_previous(source_dir / DURATIONS_FILENAME, log, silent=silent)
             if not source and source_version not in (None, DURATIONS_VERSION):
                 log(f"note: {source_dir / DURATIONS_FILENAME} は旧形式（version {source_version}）のため使い回しません")
     source_index = _chunk_index(source, source_dir) if source_dir is not None else {}

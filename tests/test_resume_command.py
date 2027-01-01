@@ -32,8 +32,12 @@ def _parse(argv) -> MakeOptions:
     return make_cli.options_from_args(_parser().parse_args([str(a) for a in argv]))
 
 
-def _all_options(tmp_path: Path) -> list[str]:
-    """erkit make の引数をすべて指定した形（引数が増えると、ここにも自動で入る）。"""
+#: 音なし（--silent）と一緒に指定できない、声の引数
+VOICE_FLAGS = {"--engine", "--engine-url", "--speaker", "--dictionary", "--reuse-run"}
+
+
+def _all_options(tmp_path: Path, silent: bool = False) -> list[str]:
+    """erkit make の引数をすべて指定した形（引数が増えると、ここにも自動で入る）。声の引数か --silent のどちらかだけ。"""
     base = tmp_path / SPACED
     special = {"--serve": [str(base)], "--reuse-run": [str(base / "前")],
                "--url-map": ["http://localhost:3000/=http://127.0.0.1:8000/a b/?x=1&y=2", "http://a.test/=http://127.0.0.1/"],
@@ -43,7 +47,7 @@ def _all_options(tmp_path: Path) -> list[str]:
     (base / "前" / "work" / "narration" / "durations.json").write_text("{}", encoding="utf-8")
     argv: list[str] = []
     for flag, action in _options().items():
-        if flag in DECIDED:
+        if flag in DECIDED or flag in (VOICE_FLAGS if silent else {"--silent"}):
             continue
         if action.nargs == 0:
             argv.append(flag)
@@ -64,9 +68,11 @@ def test_every_option_of_erkit_make_is_carried():
     assert {flag for flag in fields.values() if flag} == set(_options()) - DECIDED
 
 
+@pytest.mark.parametrize("silent", [False, True])
 @pytest.mark.parametrize("from_stage", [None, "voice"])
-def test_pasted_command_has_the_same_options(tmp_path, from_stage):
-    opts = _parse([EXAMPLE, *_all_options(tmp_path)])
+def test_pasted_command_has_the_same_options(tmp_path, from_stage, silent):
+    opts = _parse([EXAMPLE, *_all_options(tmp_path, silent)])
+    assert opts.silent is silent
     m = Maker(opts)
     m.out_dir = tmp_path / "出力 1" if from_stage else None
     argv = pasted_args(m.command(from_stage), tmp_path)

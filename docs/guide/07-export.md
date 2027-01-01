@@ -37,6 +37,17 @@ if ($LASTEXITCODE -eq 0) { Invoke-Item "$env:USERPROFILE\ExplainerReelKit\output
 
 出力先は `--output-root`、環境変数 `ERKIT_OUTPUT_ROOT`、`config\kit.yaml` の `output_root` の順で変えられます。
 
+## 音なしで作る
+
+音を出さずに見せる動画や、声を入れる前の試し描きは、AivisSpeech を起動せずに作れます。
+
+```powershell
+erkit make reels\glass-choice\glass-choice.storyboard.md --silent
+```
+
+いつも音なしの動画は、台本に `silent: true`（版は `kit-1.3.0`）と書いておきます。文は字幕に出て、場面の長さは字数で決まります。
+くわしくは [make.md](../design/make.md) の「音なし」。
+
 ## 縦長（SNS 版）を作る
 
 台本に `aspect: "9:16"` と `render_mode: interactive`（版は `kit-1.3.0`）を書くと、1080×1920 の縦長になります。作り方は横長の interactive と同じです。

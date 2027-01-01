@@ -3,7 +3,7 @@
 - スキーマ: パッケージのデータ ``data/schema/storyboard.schema.json``（kit-1.3.0）
 - 読める版: 1.0.0 / 1.1.0 / kit-1.0.0 / kit-1.1.0 / kit-1.2.0 / kit-1.3.0（1.0.0 / 1.1.0 は web / manual / generated の画像だけを使う台本。
   ``kind: explainer`` は kit-1.1.0 から。``reel.render_mode``・字幕の別表記 ``subtitles``・固定尺の枠 ``slot_sec`` は kit-1.2.0 から。
-  縦長 ``reel.aspect: "9:16"`` は kit-1.3.0 から）
+  縦長 ``reel.aspect: "9:16"``・音なし ``reel.silent`` は kit-1.3.0 から）
 - 社外秘の区分を読むのは :func:`confidentiality` だけ。ほかのモジュールはここで区分を読む
 """
 from __future__ import annotations
@@ -29,6 +29,7 @@ FIELD_SINCE = {
     ("render_mode", "映像の作り方（reel.render_mode）"): "kit-1.2.0",
     ("subtitles", "字幕の別表記（subtitles）"): "kit-1.2.0",
     ("slot_sec", "固定尺の枠（slot_sec）"): "kit-1.2.0",
+    ("silent", "音なし（reel.silent）"): "kit-1.3.0",
 }
 #: 映像の作り方（reel.render_mode）。省略は slides
 RENDER_MODES = ("slides", "interactive")
@@ -319,6 +320,12 @@ def is_vertical(doc: Any) -> bool:
     return isinstance(reel, dict) and reel.get("aspect") == VERTICAL_ASPECT
 
 
+def is_silent(doc: Any) -> bool:
+    """音なし（reel.silent が true）の台本か。書いていなければ声あり。"""
+    reel = doc.get("reel") if isinstance(doc, dict) else None
+    return isinstance(reel, dict) and reel.get("silent") is True
+
+
 def _version_before(version: Any, since: str) -> bool:
     """version（読める版）が since より前か。読めない版は False（スキーマのエラーに任せる）。"""
     return version in SCHEMA_VERSIONS and SCHEMA_VERSIONS.index(version) < SCHEMA_VERSIONS.index(since)
@@ -399,7 +406,7 @@ def validate_storyboard(doc: Any, base_dir: Path | None = None) -> Report:
     for (key, label), field_since in FIELD_SINCE.items():
         if not _version_before(version, field_since):
             continue
-        places = [("reel", reel)] if key == "render_mode" else list(_narration_nodes(doc))
+        places = [("reel", reel)] if key in ("render_mode", "silent") else list(_narration_nodes(doc))
         for where, node in places:
             if key in node:
                 rep.errors.append(f"[version] {where}: {label}は {field_since} 以降の台本だけで使えます。"
@@ -414,6 +421,10 @@ def validate_storyboard(doc: Any, base_dir: Path | None = None) -> Report:
         if reel.get("render_mode") != "interactive":
             rep.errors.append(f"[aspect] reel: 縦長（aspect: \"{VERTICAL_ASPECT}\"）は render_mode: interactive だけで使えます"
                               "（PowerPoint のスライドは横長のため）。reel に render_mode: interactive を書いてください")
+
+    # --- 音なし（silent: true）
+    if is_silent(doc) and reel.get("voice"):
+        rep.errors.append("[silent] reel: 音なし（silent: true）と voice は一緒に書けません（どちらで作るかが決まらないため）。どちらかを消してください")
 
     # --- 字幕の別表記の段落の番号
     for where, node in _narration_nodes(doc):
