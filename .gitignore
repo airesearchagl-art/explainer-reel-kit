@@ -22,6 +22,7 @@ output/
 **/assets/*.marks.json
 capture-web-result.json
 diagram-result.json
+still-result.json
 
 # 声のモデル（同梱しない）
 *.aivm

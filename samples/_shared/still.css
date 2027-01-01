@@ -1,0 +1,63 @@
+/* 問いの絵の共通 CSS（erkit still）
+ *
+ * - 1 つの HTML を 3 つの形で描く。形は <html data-shape="wide | portrait | vertical"> で見分ける（キットが付ける）
+ *     wide 1920×1080（16:9） / portrait 1080×1350（4:5） / vertical 1080×1920（9:16）
+ * - 文は要点シートから入る。HTML には data-point="name | tagline | still.1 … | label" の空の要素を置く
+ * - スマホの一覧では幅 320px ほどに縮む。問いは 100px 未満、名前は 48px 未満にしない
+ * - 絵（.art）の置き場所と、問いの文字の大きさ（--q）は、HTML の <style> で形ごとに変えてよい
+ *
+ * 書き方: docs/design/still.md
+ */
+
+:root {
+  --bg: #07152a;
+  --ink: #ffffff;
+  --accent: #ffc53d;
+  --brand-ink: #0b1f3a;
+  --edge: 76px;            /* 左右の余白 */
+  --q: 150px;              /* 問いの文字の大きさ（行ごとに style="--q:…" で変えてもよい） */
+  --name: 66px;
+  --tagline: 46px;
+}
+html[data-shape="portrait"], html[data-shape="vertical"] { --edge: 60px; --q: 140px; --name: 56px; --tagline: 36px; }
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100vw; height: 100vh; overflow: hidden; }
+body {
+  position: relative;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "ERKit Noto Sans JP", "Noto Sans JP", "Noto Sans CJK JP", "Yu Gothic UI", sans-serif;
+  font-weight: 700;
+}
+
+/* 絵。文字の後ろに敷く */
+.art { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+/* 文字の後ろを暗くする幕（横長は左、縦の形は上と下） */
+.shade { position: absolute; inset: 0; background: linear-gradient(90deg, var(--bg) 0 38%, transparent 64%); }
+html[data-shape="portrait"] .shade, html[data-shape="vertical"] .shade {
+  background: linear-gradient(180deg, var(--bg) 0, color-mix(in srgb, var(--bg) 75%, transparent) 26%, transparent 42%,
+                              transparent 70%, color-mix(in srgb, var(--bg) 92%, transparent) 88%, var(--bg) 100%);
+}
+
+/* 問い。1 行 1 要素 */
+.question { position: absolute; left: var(--edge); top: 150px; }
+.question > * { font-size: var(--q); line-height: 1.24; white-space: nowrap; }
+.question .accent { color: var(--accent); }
+html[data-shape="portrait"] .question { top: 56px; }
+html[data-shape="vertical"] .question { top: 170px; }      /* 上は、アプリの表示が重なることがあるので空ける */
+
+/* 名前と一言 */
+.brand { position: absolute; left: var(--edge); bottom: 92px; display: flex; align-items: center; gap: 28px; white-space: nowrap; }
+.brand .name { background: var(--ink); color: var(--brand-ink); border-radius: 14px; padding: 6px 28px 10px; font-size: var(--name); line-height: 1.3; }
+.brand .tagline { font-size: var(--tagline); line-height: 1.35; }
+html[data-shape="portrait"] .brand { bottom: 78px; }
+html[data-shape="vertical"] .brand { bottom: 330px; }      /* 下は、アプリのボタンが重なることがあるので空ける */
+
+/* 来歴の表示。必ず読めるように、暗い帯を敷く（明るい絵の上でも、文字との明暗の比が 7 以上）。薄くしない・帯を外さない */
+.label {
+  position: absolute; right: 26px; bottom: 16px; padding: 4px 16px 6px; border-radius: 8px;
+  background: rgba(7, 21, 42, .84); color: #ffffff; font-size: 28px; line-height: 1.4; font-weight: 400; white-space: nowrap;
+}
+html[data-shape="vertical"] .label { right: auto; left: var(--edge); bottom: 268px; }

@@ -1,0 +1,16 @@
+# 要点シート（問いの絵 erkit still が読む。書き方: docs/design/still.md）
+format: explainer-reel-kit/points@1
+id: window-condensation            # 台本の reel.id と同じ
+confidentiality: general           # general のときだけ問いの絵を書き出せる
+name: 冬の窓の結露
+tagline: しくみと、家でできる減らし方
+question:
+  video: 窓の水滴は、どこから来る？
+  still:                           # 問いの絵に出す問い。1 項目が 1 行
+    - この水滴、
+    - どこから来た？
+answer: 部屋の空気の水蒸気が、冷えた窓で水滴になる   # 絵には出せない
+stills:
+  question:
+    src: stills/question.html
+    label: 説明用のイメージ
