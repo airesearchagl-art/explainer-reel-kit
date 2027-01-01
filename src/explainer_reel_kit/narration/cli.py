@@ -130,6 +130,7 @@ def configure(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
     i.add_argument("--start", type=float, metavar="秒", help="音のこの秒から使う")
     i.add_argument("--end", type=float, metavar="秒", help="音のこの秒まで使う")
     i.add_argument("--cuts", type=Path, metavar="ファイル", help="文ごとの秒を書いたファイル（取り込むとできる cuts.yaml を直したもの）")
+    i.add_argument("--voice-ok", metavar="番号", help="前と同じ音のまま台本の文だけを変えた所で、今の文と声が合っていると聞いて確かめた番号（例: 3,7-9）")
     i.add_argument("--force", action="store_true", help="前に取り込んだ音を、全部取り込み直す")
     parser.set_defaults(func=run)
     return parser
@@ -528,7 +529,8 @@ def _cmd_vids_import(args, cfg: kit_config.KitConfig) -> int:
     doc, settings, out = _vids_place(args, cfg)
     numbers = vids.parse_numbers(args.sentences, len(vids.storyboard_sentences(doc))) if args.sentences else None
     res = vids.import_audio(doc, args.audio, out, settings, numbers=numbers, start=args.start, end=args.end,
-                            cuts=args.cuts, force=args.force)
+                            cuts=args.cuts, force=args.force,
+                            voice_ok=vids.parse_numbers(args.voice_ok, len(vids.storyboard_sentences(doc)), "--voice-ok") if args.voice_ok else ())
     for c in res.voice["sentences"]:
         if c["no"] in res.numbers:
             print(f"  {c['no']:>3}  {c['id']:<10} {c['source']['start']:7.2f}〜{c['source']['end']:7.2f} 秒  {c['text']}"
