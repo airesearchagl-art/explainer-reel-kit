@@ -18,6 +18,7 @@ RATE = 16000
 WIN = 160            # 10 ms
 THRESHOLD = 0.012    # 最大値に対する割合
 MIN_RUN = 10         # 100 ms
+MIN_VOICE = 50.0     # 16 bit の値。いちばん大きい所でもこれより小さければ、声は入っていない
 SKIP_HEAD = 5        # 文の始まりから 50 ms 以内に始まる無音は除く
 
 
@@ -54,6 +55,21 @@ def find_pauses(env: list[float], sentences: Iterable[dict], offset_sec: float =
                 run = None
         out[str(e['id'])] = runs
     return out
+
+
+def silent_runs(env: list[float]) -> list[tuple[float, float]]:
+    """10 ms ごとの音量 → 無音の区間（秒）。決まりは narration.fit.silences と同じ。声が無ければ空。"""
+    top = max(env, default=0.0)
+    if top < MIN_VOICE:
+        return []
+    runs, start = [], None
+    for k, v in enumerate([*env, top]):
+        if v <= top * THRESHOLD:
+            start = k if start is None else start
+        elif start is not None:
+            runs.append((start / 100.0, k / 100.0))
+            start = None
+    return runs
 
 
 def analyze(audio: Path, timeline_doc: dict, out: Path | None = None, ffmpeg: str = 'ffmpeg') -> dict:

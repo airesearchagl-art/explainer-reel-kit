@@ -127,6 +127,7 @@ python -m explainer_reel_kit check samples\u-value\u-value.storyboard.md
 |---|---|
 | 「scenes.yaml の誤り（合成の前に止めました）」（終了コード 2） | 表示の `scenes.s02.parts[1]` などの場所を直す。語句がナレーションに無い・2 つの文にある（`sentence` で文を決める）・文字が枠に入らない（文を短く・`box` を広く）が多い。`--dry-run` で確かめ直せる |
 | 場面の指定が効かない（すべて既定の場面になる） | 置き場が台本のフォルダの `scenes\<reel id>\scenes.yaml` か。サンプルを写したときは `scenes\u-value` のフォルダ名を新しい id に変える |
+| 絵の動き・字幕が、声より早い・遅い | `checks\検証結果.md` の「声と文の時刻」を見る。この行が無い動画は、[07-export.md](07-export.md) の「前に作った動画の、声と絵のずれを調べる」の手順で調べ、`--from export` で描き直す |
 | 「検証が要確認です」 | MP4 はできている。`checks\検証結果.md` の要確認の行を見て、場面の指定・字幕を直し、`--from export` で描き直す |
 | 「コード描画」の行が `NG`（Pillow・書体） | キットのフォルダで `python -m pip install -e ".[dev]"` をやり直す |
 | 音量の注意（目安から外れた・リミッターで大きく抑えた） | 止まらない。声の `volume` や原稿の強い語を見直す。結果は `run.json` の `stages.mux.loudness` |

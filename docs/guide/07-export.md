@@ -104,6 +104,7 @@ interactive は最後に MP4 を確かめ、`checks\検証結果.md` に残し�
 | デコード | 映像・音声を最後まで読んでエラーが無いか |
 | 字幕 | 全フレームの字幕の帯を調べ、字幕の出る時刻が中間データと合っているか。隣の SRT とも合っているか |
 | 絵 | 字幕・場面の切り替わりの前後のフレームが、描いたものと同じか |
+| 声と文の時刻 | できた MP4 の声から文の切れ目を測り直し、絵の動きと字幕の時刻と合っているか |
 | 画面の文字 | 画面に出した文字を集め、禁止の語（任意の `verify.yaml`）が無いか |
 
 要確認があっても MP4 は残し、終了コード 0 で終わります（表示と `run.json` の `warnings`、`stages.verify` に残る）。**`検証結果.md` は毎回見て**、要確認の行を直します。
@@ -174,6 +175,24 @@ erkit make samples\u-value\u-value.storyboard.md --serve samples\u-value\app --f
 erkit make samples\u-value\u-value.storyboard.md --render-mode interactive --from export
 erkit make samples\u-value\u-value.storyboard.md --render-mode interactive --from verify
 ```
+
+### 前に作った動画の、声と絵のずれを調べる
+
+前のキットは、1 つの段落に文が 2 つ以上あると、読点の間を文の切れ目と取り違えて、絵の動きと字幕が声より約 1 秒早い（遅い）動画を作ることがありました。このときも検証は「OK」でした。`checks\検証結果.md` に「声と文の時刻」の行が**無い** interactive の動画が、調べる相手です。動画ごとに次を打ちます（声も映像も変えず、`checks` の記録だけを書き足します）。
+
+```powershell
+$o = "（前の出力フォルダ）"
+python -m explainer_reel_kit.interactive verify --project $o --timeline "$o\work\render-timeline.json" --video "$o\u_value.mp4" --steps speech
+```
+
+`$o\checks\検証結果.md` の「声と文の時刻」の行に、ずれている文と秒が出ます。音なしの動画と、どの段落も 1 文だけの動画では起きません。Google Vids から取り込んだ声も、1 文ずつ分けて記録しているので起きません。
+
+行が「OK」でも、まれに取り違えに気づけないことがあります。大事な動画は、絵の動く所を聞いて確かめます。
+
+ずれていたら、`erkit make` に `--from export --out-dir $o` を付けて描き直します。前と同じ声のまま、絵と字幕の時刻だけが直ります。前の MP4 は置き換わるので、残したいときは、先に出力フォルダを写しておきます。
+
+- 描き直しても「声と文の時刻」が要確認のままなら、挙がった文を聞いて確かめます。ずれていなければ、そのままでかまいません
+- ずれているときは、台本のその文の前に空の行を入れて段落を分け、声から作り直します（段落の境目は正確に決まる）。赤枠・矢印は段落の順に出るので、注釈のある場面では順も見直します
 
 ## ナレーションを直して作り直す（変わった段落だけ合成）
 
