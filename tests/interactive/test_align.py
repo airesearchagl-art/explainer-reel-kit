@@ -17,8 +17,9 @@ from interactive_helpers import RATE, timeline_doc, wav_bytes, write_doc
 from reel_helpers import needs_ffmpeg
 
 from explainer_reel_kit.interactive import sync
-from explainer_reel_kit.interactive.align import align, check_sentences, mora_weight, phrases_of
+from explainer_reel_kit.interactive.align import align, check_sentences, phrases_of
 from explainer_reel_kit.interactive.convert import from_storyboard
+from explainer_reel_kit.interactive.moras import latin_words, mora_weight
 from explainer_reel_kit.interactive.timeline import Timeline
 from explainer_reel_kit.narration.fit import fit_slots
 
@@ -154,13 +155,13 @@ TEXTS = ["水滴は、外から入った水ではありません。", "部屋の
          "一階は入口、二階は書架、三階は執務の階です。", "これで終わりです。"]
 
 
-def _layout(rng: random.Random, texts) -> tuple[float, list[tuple[float, float]], list[float]]:
+def _layout(rng: random.Random, texts, moras=None) -> tuple[float, list[tuple[float, float]], list[float]]:
     """断片の長さを目安から ±15%、読点の間と文の間を同じ 0.1〜0.3 秒から選んだ声。戻り値 (全体の秒, 無音, 次の文の声の始まり)。"""
     t, runs, starts = EDGE, [(0.0, EDGE)], []
     for k, s in enumerate(texts):
         ps = phrases_of(s)
         for j, p in enumerate(ps):
-            voice = mora_weight(p) * 0.13 * rng.uniform(0.85, 1.15)
+            voice = (moras[s][j] if moras else mora_weight(p)) * 0.13 * rng.uniform(0.85, 1.15)
             if voice > 0.8:                                     # 語の中の短い無音
                 x = t + voice * rng.uniform(0.3, 0.7)
                 runs.append((x, x + rng.uniform(0.04, 0.09)))
@@ -172,6 +173,35 @@ def _layout(rng: random.Random, texts) -> tuple[float, list[tuple[float, float]]
             if last and k < len(texts) - 1:
                 starts.append(t)
     return t, runs, starts
+
+
+#: （文、手で数えた断片ごとの拍）。英字の語は、語として読む声と 1 字ずつ読む声の両方
+AS_WORDS = [("SketchUpを開き、PowerPointへ貼り付けます。", (11, 14)), ("次に、AivisSpeechで声を作ります。", (3, 17)),
+            ("Excelの表を、Notionに移します。", (8, 10)), ("CADの図面を、Revitで開きます。", (7, 9))]
+SPELLED = [("SketchUpを開き、PowerPointへ貼り付けます。", (21, 14)), ("BIMのデータを、IFCで書き出します。", (11, 13)),
+           ("GitHubで、変更を確かめます。", (14, 11)), ("DXFの図面を、NASに置きます。", (13, 11))]
+NUMBERS = [("幅は1000ミリ、高さは2400ミリです。", (7, 15)), ("縮尺は、100分の1です。", (5, 9)), ("湿度は60%、室温は20℃です。", (13, 11)),
+           ("床面積は、1,200㎡です。", (7, 15)), ("1000分の1の図を、5000分の1に直します。", (11, 15))]
+
+
+@pytest.mark.parametrize("extra", [AS_WORDS, SPELLED, NUMBERS], ids=["英字を語として読む声", "1字ずつ読む声", "数と単位"])
+def test_latin_words_and_numbers_do_not_confuse_the_boundaries(extra):
+    """英字の語・数を含む文を混ぜても、切れ目を選べて、正しい時刻に余計な印を付けない（100 通りずつ）。"""
+    plain = [(s, tuple(mora_weight(p) for p in phrases_of(s))) for s in TEXTS]
+    rng = random.Random(40)
+    wrong = marked = 0
+    for _ in range(100):
+        picked = rng.sample(extra, 2) + rng.sample(plain, 2)
+        rng.shuffle(picked)
+        texts = [s for s, _ in picked]
+        end, runs, starts = _layout(rng, texts, dict(picked))
+        al = align(0.0, end, texts, runs)
+        wrong += sum(g is None or abs(g[1] - t) > 0.02 for g, t in zip(al.gaps, starts))
+        edges = [0.0, *[t - 0.1 for t in starts], end]
+        found = check_sentences([[{"id": str(k), "spoken": s, "start_sec": edges[k], "end_sec": edges[k + 1]}
+                                  for k, s in enumerate(texts)]], runs)
+        marked += any(r["kind"] != "unclear" for r in found)
+    assert wrong <= 4 and marked <= 4, (wrong, marked)
 
 
 def test_many_voices_where_commas_and_sentence_ends_pause_alike():
@@ -208,6 +238,10 @@ def test_missing_gaps_and_silent_audio():
 def test_phrases_and_weights():
     assert phrases_of("柱と梁、床が、立つ。") == ["柱と梁、", "床が、", "立つ。"]
     assert phrases_of("費用は1,200円です。") == ["費用は1200円です。"]
+    assert mora_weight("1,200") == 5 and mora_weight("100分") == pytest.approx(3.7) and mora_weight("60%") == 9   # せんにひゃく
+    assert mora_weight("９ｋｇ") == mora_weight("9kg") == 7 and mora_weight("0.5") == 6
+    assert latin_words("SketchUpとBIMとPC、12mm") == ["SketchUp", "BIM"]     # 2 字の語と単位は、読み方が 1 通り
+    assert mora_weight("SketchUp") < 8 < mora_weight("SketchUp", {"SketchUp": True})
     assert mora_weight("きょう") == 2 and mora_weight("がっこう") == 4 and mora_weight("。") > 0
 
 
@@ -227,6 +261,10 @@ def test_check_finds_the_sentence_that_runs_ahead_of_the_voice(tmp_path):
     rec, wav, starts = _item(tmp_path)
     runs = sync.item_silences(wav)
     assert check_sentences([_sentences(SPOKEN, starts, rec["audio_sec"])], runs) == []
+    # 1 文だけの段落は、時刻が合成の記録から正確に決まる。声の長さが目安と合わなくても挙げない
+    alone = [[dict(e, spoken=s)] for e, s in zip(_sentences(SPOKEN, starts, rec["audio_sec"]),
+                                                 ["基礎をつくります。", "柱と梁と床が立ち上がります。", "屋根。", "設備と内装が入って完成です。"])]
+    assert check_sentences(alone, runs) == []
     found = check_sentences([_sentences(SPOKEN, starts, rec["audio_sec"], {3: -1.07})], runs)   # 4 文目が約 1 秒早い
     shift = next(r for r in found if r["kind"] == "shift")
     assert shift["id"] == "s01-4" and shift["shift_sec"] == pytest.approx(1.07, abs=0.03)

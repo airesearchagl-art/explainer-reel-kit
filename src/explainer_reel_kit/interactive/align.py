@@ -5,12 +5,14 @@
 逆になることもある。だから無音の長さだけでは選ばず、**読点と文末で区切った断片の並び**を、**無音で区切られた声の並び**に
 全体としていちばんよく合うように当てる（動的計画法）。手がかりは次の 4 つ。
 
-1. 断片の長さ（拍の目安 :func:`mora_weight`）と、声の長さが合うか（話す速さが、ほかの断片とそろうか）
+1. 断片の長さ（拍の目安 :func:`.moras.mora_weight`）と、声の長さが合うか（話す速さが、ほかの断片とそろうか）
 2. 読点の所には、ふつう短い間がある（無いこともある）
 3. 文末には、まず間がある（無いことは、めったに無い）
 4. 読点でも文末でもない所の無音は、短い（促音や「か・た・ぱ」行の前の、口を閉じる間）
 
 :func:`align` が切れ目を選び、:func:`check_sentences` が、できた動画の声と文の時刻が合っているかを確かめる。
+
+英字の語（「SketchUp」「BIM」など）は、語として読んだか 1 字ずつ読んだかで長さが 2 倍以上違う。両方を試し、声に合うほうを使う。
 
 選んだ結果には「確かさ」（:attr:`Alignment.margin`。次によい別の切り方との点の差）を付ける。小さければ、どちらとも取れる。
 """
@@ -23,7 +25,9 @@ from dataclasses import dataclass
 from statistics import median
 from typing import Any, Mapping, Sequence
 
-__all__ = ["Alignment", "MIN_SILENCE_SEC", "align", "check_sentences", "length_spread", "mora_weight", "phrases_of", "speech_seconds"]
+from .moras import latin_words, mora_weight, spelled_by_default
+
+__all__ = ["Alignment", "MIN_SILENCE_SEC", "align", "check_sentences", "length_spread", "phrases_of", "speech_seconds"]
 
 MIN_SILENCE_SEC = 0.04     # これより短い無音は数えない（声の一部とみなす）
 NEAR_SEC = 0.1             # 切れ目の違いがこれ以下なら、同じ切り方とみなす
@@ -41,6 +45,7 @@ SHORT_END_SEC = 0.2        # 文の切れ目の間が、これより短い
 LONG_COMMA_SEC = 0.25      # 読点の間が、これより長い
 SHORT_END = 1.0            # そのときの点（比の対数 1 あたり）
 LONG_COMMA = 1.0
+RESPELL = 1.0              # 英字の語の読み方を、ふつうと違うほうへ変えるのに要る点の差
 
 # 確かめ（check_sentences）
 SHIFT_SEC = 0.2            # 文の始まりが、声から測った切れ目とこれより離れていれば、ずれ
@@ -49,25 +54,7 @@ ODD_LENGTH = 0.35          # 話す速さが、動画の真ん中の値とこれ
 ODD_SPREAD = 2.5           # ふつうのばらつきのこの倍も外れていれば、長さが合わない
 MIN_COMPARE = 3            # 速さを比べるのに要る文の数
 
-_KANJI = re.compile(r"[一-鿿々〆ヶ]")
-_KANA = re.compile(r"[ぁ-ゖァ-ヺー]")
-_SMALL = frozenset("ぁぃぅぇぉゃゅょゎァィゥェォャュョヮ")   # 前の字と合わせて 1 拍
 _PIECE = re.compile(r"[^、，,]*[、，,]?")
-
-
-def mora_weight(text: str) -> float:
-    """読む長さの目安（拍の数）。漢字は 1 字 1.7 拍、数字・英字は 2 拍とみなす。記号は 0。"""
-    total = 0.0
-    for c in text:
-        if c in _SMALL:
-            continue
-        if _KANA.match(c):
-            total += 1.0
-        elif _KANJI.match(c):
-            total += 1.7
-        elif c.isalnum():
-            total += 2.0
-    return max(total, 0.5)
 
 
 def phrases_of(sentence: str) -> list[str]:
@@ -115,14 +102,41 @@ class Alignment:
     gaps: list[tuple[float, float] | None]
     times: list[float]
     margin: list[float]
+    cost: float = 0.0             # 合わなさの点（小さいほどよい）
 
 
 def align(a: float, b: float, sentences: Sequence[str], runs: Sequence[tuple[float, float]]) -> Alignment:
     """区間 [a, b] の声を、文の並びに当てる。runs は無音の区間（a・b と同じ秒）。"""
+    words = latin_words("".join(sentences))
+    readings = {w: spelled_by_default(w) for w in words}
+    best = _align(a, b, sentences, runs, readings)
+    if not words or len(sentences) < 2 or all(g is None for g in best.gaps):
+        return best
+    # 英字の語の読み方: 全部をそろえた 2 通りと、そこから 1 語ずつ変えたもの
+    tried = [best]
+    for spelled in (True, False):
+        flat = dict.fromkeys(words, spelled)
+        if flat != readings:
+            tried.append(_align(a, b, sentences, runs, flat))
+            if tried[-1].cost < best.cost - RESPELL:
+                best, readings = tried[-1], flat
+    for w in words if len(words) > 1 else []:
+        other = {**readings, w: not readings[w]}
+        tried.append(_align(a, b, sentences, runs, other))
+        if tried[-1].cost < best.cost - RESPELL:
+            best, readings = tried[-1], other
+    # 読み方しだいで切れ目が動くなら、その分だけ確かさを下げる
+    margin = [min([m] + [t.cost - best.cost for t in tried if abs(t.times[k] - best.times[k]) > NEAR_SEC])
+              for k, m in enumerate(best.margin)]
+    return Alignment(best.gaps, best.times, [round(x, 3) for x in margin], best.cost)
+
+
+def _align(a: float, b: float, sentences: Sequence[str], runs: Sequence[tuple[float, float]],
+           readings: dict[str, bool]) -> Alignment:
     ends: list[int] = []          # 文末の断片の番号（最後の文は除く）
     weights: list[float] = []
     for s in sentences:
-        weights += [mora_weight(p) for p in phrases_of(s)]
+        weights += [mora_weight(p, readings) for p in phrases_of(s)]
         ends.append(len(weights) - 1)
     ends.pop()
     start, end, gaps = inner_runs(a, b, runs)
@@ -222,8 +236,8 @@ def align(a: float, b: float, sentences: Sequence[str], runs: Sequence[tuple[flo
         times.append(t)
         # この切れ目を、離れた別の無音に置く切り方
         other = [fwd[i][j] + c for j, c in bwd[i].items() if abs((gaps[j - 1][0] + gaps[j - 1][1]) / 2 - t) > NEAR_SEC]
-        margin.append(round(min(other, default=inf) - total, 3))
-    return Alignment(out_gaps, times, margin)
+        margin.append(min(other, default=inf) - total)
+    return Alignment(out_gaps, times, margin, total)
 
 
 def check_sentences(groups: Sequence[Sequence[Mapping[str, Any]]], runs: Sequence[tuple[float, float]],
@@ -234,7 +248,8 @@ def check_sentences(groups: Sequence[Sequence[Mapping[str, Any]]], runs: Sequenc
     - ``shift``: 声から測り直した切れ目と、文の始まりが離れている（shift_sec が正なら、絵と字幕が声より早い）
     - ``no_gap``: 文の切れ目に、声の無音が見つからない（時刻は目安）
     - ``unclear``: 別の切り方とほとんど差が無い（読点の間と取り違えているかもしれない）
-    - ``length``: 文の長さに比べて、声が長すぎる・短すぎる（ratio は、動画の真ん中の値に対する 1 拍の長さ）
+    - ``length``: 文の長さに比べて、声が長すぎる・短すぎる（ratio は、動画の真ん中の値に対する 1 拍の長さ）。
+      文が 2 つ以上ある段落だけを見る
     """
     found: list[dict[str, Any]] = []
     for group in groups:
@@ -251,12 +266,24 @@ def check_sentences(groups: Sequence[Sequence[Mapping[str, Any]]], runs: Sequenc
                 found.append({**row, "kind": "no_gap"})
             elif margin < CLOSE_MARGIN:
                 found.append({**row, "kind": "unclear"})
-    sents = [e for group in groups for e in group]
-    rates = [(speech_seconds(e["start_sec"], e["end_sec"], runs) / mora_weight(e["spoken"]), e) for e in sents]
-    if len(rates) >= MIN_COMPARE:
-        mid = median(r for r, _ in rates)
-        for r, e in rates:
-            off = math.log(max(r, 1e-3) / mid) if mid > 0 else 0.0
-            if abs(off) > ODD_LENGTH and abs(off) > ODD_SPREAD * length_spread(mora_weight(e["spoken"])):
-                found.append({"id": e["id"], "start_sec": e["start_sec"], "kind": "length", "ratio": round(r / mid, 2)})
+    # 1 拍の長さ。英字の語は、いちばん短い読み方と長い読み方の両方で見て、どちらでも外れる文だけを挙げる
+    rates = []
+    for group in groups:
+        for e in group:
+            words = latin_words(e["spoken"])
+            sec = speech_seconds(e["start_sec"], e["end_sec"], runs)
+            low, high = (mora_weight(e["spoken"], dict.fromkeys(words, x)) for x in (False, True))
+            rates.append((e, sec / high, sec / low, mora_weight(e["spoken"]), bool(words), len(group) > 1))
+    plain = [r[1] for r in rates if not r[4]]
+    if len(plain) < MIN_COMPARE:  # 英字の語の無い文が足りない: 全部の文の、2 通りの真ん中
+        plain = [(r[1] + r[2]) / 2 for r in rates]
+    if len(rates) >= MIN_COMPARE and median(plain) > 0:
+        mid = median(plain)
+        for e, least, most, weight, _, several in rates:
+            if not several:       # 段落に 1 文だけなら、時刻は切れ目の選び方によらず正確に決まっている
+                continue
+            ratio = least / mid if least > mid else most / mid if most < mid else 1.0
+            off = abs(math.log(max(ratio, 1e-3)))
+            if off > ODD_LENGTH and off > ODD_SPREAD * length_spread(weight):
+                found.append({"id": e["id"], "start_sec": e["start_sec"], "kind": "length", "ratio": round(ratio, 2)})
     return sorted(found, key=lambda x: x["start_sec"])
