@@ -90,7 +90,7 @@ def _parser() -> argparse.ArgumentParser:
     v.add_argument("--audio-ref", type=Path, help="音声の正本（AAC のパケット・PCM の MD5 を比べる）")
     v.add_argument("--checks", type=Path, help=r"記録の置き場（既定 <MP4 のフォルダ>\checks）")
     v.add_argument("--config", type=Path, help=r"verify.yaml（既定 <project>\verify.yaml）")
-    v.add_argument("--steps", default="all", help="probe,decode,audio,subs,frames,text（既定 all）")
+    v.add_argument("--steps", default="all", help="probe,decode,audio,subs,frames,speech,text（既定 all）")
     v.add_argument("--ffmpeg", default="ffmpeg")
     v.add_argument("--ffprobe", default="ffprobe")
     return ap

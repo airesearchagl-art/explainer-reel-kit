@@ -8,6 +8,7 @@
 | audio | 音声の正本（--audio-ref）と AAC のパケット・デコード後の PCM の MD5 が一致すること（正本が無ければ省く） |
 | subs | 全フレームの字幕帯を走査し、字幕の表示・非表示が中間データの cues のフレームと一致すること（SRT とも照合できる） |
 | frames | 字幕・場面の切替の前後のフレームを MP4 から取り出し（bt709・limited を明示）、コードの描画結果と画素で比べる |
+| speech | 出来上がった MP4 の声から文の切れ目を測り直し、絵と字幕に使った文の時刻と合うこと（:func:`.align.check_sentences`） |
 | text | 全フレームの表示リストから画面の文字を集め、禁止語（台本のフォルダの verify.yaml）と照合する。cue_points.json も書く |
 | report | checks\\検証結果.md にまとめる |
 
@@ -35,13 +36,15 @@ from typing import Any, Callable
 import yaml
 from PIL import Image, ImageChops, ImageStat
 
+from .align import check_sentences
+from .audio import envelope, silent_runs
 from .subtitles import parse_srt, srt_frame
 from .engine import texts_of
 from .render import Renderer
 from .subtitles import wrap_subtitle_info
 
 FF = ['ffmpeg', '-nostdin', '-hide_banner', '-v', 'error']
-STEPS = ('probe', 'decode', 'audio', 'subs', 'frames', 'text', 'report')
+STEPS = ('probe', 'decode', 'audio', 'subs', 'frames', 'speech', 'text', 'report')
 MAX_MEAN_DIFF = 4.0   # 取り出したフレームと描画結果の差（平均の絶対差、0〜255）の上限
 
 
@@ -79,6 +82,21 @@ def extract_args(video: Path, frames: list[int], fps: int) -> list[str]:
     vf = ("select='%s',setpts=N/(%d*TB),scale=in_color_matrix=bt709:in_range=limited,format=rgb24" % (expr, fps))
     ss = ['-ss', '%.6f' % ((f0 - 0.5) / fps)] if f0 > 0 else []
     return [*ss, '-i', str(video), '-map', '0:v:0', '-vf', vf, '-frames:v', str(len(frames)), '-f', 'rawvideo', '-']
+
+
+SPEECH_HELP = ('「声と文の時刻」の直し方: 挙がった文の前後を、動画で聞いて確かめる。絵や字幕が声とずれていたら、'
+               '`erkit make … --from export` で描き直す（声は作り直さない。前のキットで作った動画は、これで直ることが多い）。'
+               '描き直しても残るときは、台本のその文の前に空の行を入れて段落を分け、声から作り直す（段落の境目は、声の無音から選ばずに正確に決まる）。')
+
+
+def doubt_text(row: dict) -> str:
+    """確かめる文 1 つの言い方（検証結果.md）。"""
+    at = '%s（%d:%04.1f）' % (row['id'], row['start_sec'] // 60, row['start_sec'] % 60)
+    if row['kind'] == 'shift':
+        return f"{at} 絵と字幕が声より約 {abs(row['shift_sec']):.1f} 秒{'早い' if row['shift_sec'] > 0 else '遅い'}"
+    if row['kind'] == 'length':
+        return f"{at} 声が文の長さに比べて{'長い' if row['ratio'] > 1 else '短い'}（1 拍がほかの文の {row['ratio']:.2f} 倍）"
+    return at + {'no_gap': ' 前の文との間に無音が無い', 'unclear': ' 文の切れ目が読点の間と紛らわしい'}[row['kind']]
 
 
 def merge_runs(cues: list[dict]) -> list[list[int]]:
@@ -334,6 +352,29 @@ class Verifier:
             ok=(len(dec) == len(want) and not bad_b and not bad_f and worst_full[0] < MAX_MEAN_DIFF
                 and worst_band[0] < MAX_MEAN_DIFF)))
 
+    def speech(self) -> None:
+        """MP4 の声から文の切れ目を測り直し、文の時刻（絵の動きと字幕のもと）と比べる。
+
+        ほかの手順は中間データの時刻どおりに描けたかを見るので、中間データの時刻そのものの誤りは、ここだけで分かる。
+        """
+        sents = self.T.doc['sentences']
+        if not sents:
+            self.save('speech', dict(ok=None, skipped='文が無いため省きました'))
+            return
+        streams = json.loads(subprocess.check_output([self.ffprobe, '-v', 'error', '-select_streams', 'a', '-show_streams',
+                                                      '-of', 'json', str(self.video)]))['streams']
+        env = envelope(self.video, self.ffmpeg) if streams else []
+        runs = silent_runs(env)
+        if not runs:
+            self.save('speech', dict(ok=None, skipped='声が入っていないため省きました'))
+            return
+        groups: dict[tuple, list[dict]] = {}
+        for e in sents:
+            groups.setdefault((e['scene'], e.get('paragraph')), []).append(e)
+        rows = check_sentences(list(groups.values()), runs)
+        boundaries = sum(len(g) - 1 for g in groups.values())
+        self.save('speech', dict(sentences=len(sents), boundaries=boundaries, doubtful=rows, ok=not rows))
+
     def _clip_at(self, f: int) -> dict | None:
         for c in self.clips:
             if int(c.get('f0', 0)) <= f < int(c.get('f1', 0)):
@@ -419,7 +460,7 @@ class Verifier:
     def report(self) -> dict:
         d = self.load()
         d['sha256'] = self.hashes()
-        keys = ('probe', 'decode', 'audio', 'subtitles', 'frame_compare', 'screen_text')
+        keys = ('probe', 'decode', 'audio', 'subtitles', 'frame_compare', 'speech', 'screen_text')
         state = {k: (d.get(k) or {}).get('ok', False) for k in keys}
         d['ok'] = all(v is not False for v in state.values()) and all(k in d for k in keys)
         self.result_path.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding='utf-8')
@@ -465,6 +506,14 @@ class Verifier:
                              '。動画を重ねた区間は画像の枠の中を比べていない' if self.clips else '')))
             rows.append(('場面の境界', ok('frame_compare'), ' / '.join(
                 '%s %s' % (b[0], mmss(b[1])) for b in fc['scene_boundaries']) + ' / 終了 ' + mmss(fc['scene_boundaries'][-1][2])))
+        sp = d.get('speech') or {}
+        if 'doubtful' in sp:
+            bad = sp['doubtful']
+            text = '声から測り直した文の切れ目（段落の中の %d か所）と、絵・字幕の時刻を比べた。' % sp['boundaries']
+            text += '確かめる文 %d: %s' % (len(bad), '、'.join(map(doubt_text, bad))) if bad else 'ずれなし'
+            rows.append(('声と文の時刻', ok('speech'), text))
+        elif sp:
+            rows.append(('声と文の時刻', '省略', sp.get('skipped', '')))
         tx = d.get('screen_text') or {}
         if tx:
             rows.append(('画面の文字', ok('screen_text'), '禁止語 %d 件、指定の秒より前に出さない語 %d 件、元資料に無い数値: %s（%d 種類の文字列を走査）' % (
@@ -476,6 +525,8 @@ class Verifier:
         lines = ['# 検証結果', '', f'対象: `{self.video.name}`', '', f"総合: {'OK' if d['ok'] else '要確認'}", '',
                  '| 項目 | 判定 | 内容 |', '| --- | --- | --- |']
         lines += ['| %s | %s | %s |' % row for row in rows]
+        if sp.get('doubtful'):
+            lines += ['', SPEECH_HELP]
         lines += ['', '数値の詳細は `verify.json`、画面に出る文字の一覧は `screen_text.json`、強調の切替時刻は `cue_points.json`。',
                   '強調の時刻（T.at）は推定で、耳で聞いての確認ではない。読みやすさは sheet の一覧画像で目で確かめる。', '']
         (self.checks / '検証結果.md').write_text('\n'.join(lines), encoding='utf-8')

@@ -4,7 +4,8 @@
 **文の時刻**（:func:`measure`）: durations.json の item の WAV（場面ごと）について、
 
 1. 合成の分割（chunk）の境目は ``chunk_frames`` から正確に分かる（分割は段落をまたがない）
-2. 1 つの分割に文が 2 つ以上あるときは、文字の重みで按分した境目を、WAV の無音（0.15 秒以上）に寄せる。
+2. 1 つの分割に文が 2 つ以上あるときは、読点と文末で区切った断片の並びを、WAV の無音で区切られた声に全体で当てて、
+   文の切れ目の無音を選ぶ（:mod:`.align`。無音の長さだけで選ぶと、読点の間と取り違える）。
    無音の終わり（次の文の声の始まり）の 0.1 秒前を次の文の始まりにする（無音の始まりより前にはしない）
 3. 固定尺の枠で無音を詰めた item（``fit.cuts``）は、詰めた後の WAV の秒に直す
 
@@ -23,13 +24,13 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from ..narration.fit import map_sec, silences
+from .align import align
 from .convert import paragraph_sentences
 from .convert import paragraphs_of as split_paragraphs
 from .timeline import DEFAULT_WEIGHTS, char_weight
 
-__all__ = ["map_sec", "measure", "resync_report", "silences", "snap", "split_by_weight", "split_piece_times"]
+__all__ = ["boundary_sec", "map_sec", "measure", "resync_report", "silences", "snap", "split_by_weight", "split_piece_times"]
 
-MIN_GAP_SEC = 0.15     # 文の境目に使う無音の長さ
 LEAD_SEC = 0.10        # 次の文の字幕を、声の始まりより少し前に出す
 PIECE_GAP_SEC = 0.08   # 1 つの文を字幕で分けるときに使う無音（読点の間）
 
@@ -75,7 +76,7 @@ def snap(bounds: list[float], runs: Sequence[tuple[float, float]], *, min_gap: f
                 best, best_d = k, d
         if best is not None:
             s, e = runs[best]
-            y = max(s, e - lead)
+            y = boundary_sec((s, e), lead)
             if y > prev:
                 used.add(best)
                 out.append(y)
@@ -85,6 +86,11 @@ def snap(bounds: list[float], runs: Sequence[tuple[float, float]], *, min_gap: f
         out.append(max(x, prev + 1e-3))
         prev = out[-1]
     return out, hits
+
+
+def boundary_sec(gap: tuple[float, float], lead: float = LEAD_SEC) -> float:
+    """切れ目の無音 → 次の文の始まり（声の始まりの lead 秒前。無音の始まりより前にはしない）。"""
+    return max(gap[0], gap[1] - lead)
 
 
 def item_silences(wav: Path) -> list[tuple[float, float]]:
@@ -97,8 +103,8 @@ def measure(text: str, record: dict, wav: Path, *, weights: dict | None = None,
             runs: Sequence[tuple[float, float]] | None = None) -> dict[str, Any]:
     """1 つの item の文の時刻（WAV の先頭からの秒）。
 
-    戻り値 {"timing": "measured" | "estimated", "paragraphs": [[(始まり, 終わり), …], …], "snapped": 寄せた数,
-    "warnings": [...]}。段落・文の分け方は narration の textproc と同じ（原稿の文）。
+    戻り値 {"timing": "measured" | "estimated", "paragraphs": [[(始まり, 終わり), …], …], "snapped": 無音に合わせた
+    切れ目の数, "warnings": [...]}。段落・文の分け方は narration の textproc と同じ（原稿の文）。
     """
     paragraphs = [paragraph_sentences(p) or [p] for p in split_paragraphs(text)]
     audio = float(record.get("audio_sec") or 0.0)
@@ -146,13 +152,12 @@ def measure(text: str, record: dict, wav: Path, *, weights: dict | None = None,
                 i += n
                 est = split_by_weight(a, b, part, weights)
                 if n > 1:
-                    inner = [e for _, e in est[:-1]]
-                    avg = (b - a) / n
-                    inner, hits = snap(inner, [r for r in runs if a < r[0] and r[1] < b],
-                                       min_gap=MIN_GAP_SEC, window=max(0.4, 0.4 * avg))
-                    snapped += hits
-                    edges = [a, *inner, b]
-                    est = [(edges[j], edges[j + 1]) for j in range(n)]
+                    found = align(a, b, part, runs)
+                    if any(g is not None for g in found.gaps):   # 無音が 1 つも無ければ（音なしなど）、按分のまま
+                        inner = [boundary_sec(g) if g is not None else t for g, t in zip(found.gaps, found.times)]
+                        edges = [a, *inner, b]
+                        est = [(edges[j], edges[j + 1]) for j in range(n)]
+                    snapped += sum(g is not None for g in found.gaps)
                 times += est
             out.append(times)
         timing = "measured"

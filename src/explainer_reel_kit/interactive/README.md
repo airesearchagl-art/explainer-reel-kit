@@ -152,8 +152,8 @@ scenes:
 台本から作るとき（`convert.from_storyboard`）:
 
 - 場面の境界は .pptx のスライドの開始。ナレーションの WAV は「スライドの開始 ＋ 切替効果 ＋ pre_pause_sec」に置かれる（mux と同じ）
-- **文の時刻は WAV の実尺から測る**（`sync.py`）: 合成の分割の境目は durations.json の `chunk_frames` から正確に、分割の中の文の境目は
-  WAV の無音（0.15 秒以上）に寄せる（`timing: measured`）。`chunk_frames` の無い記録は、段落の開始（`paragraph_starts_sec`）から文字の重みで推定
+- **文の時刻は WAV の実尺から測る**（`sync.py`）: 合成の分割の境目は durations.json の `chunk_frames` から正確に、分割の中の文の境目は、
+  読点と文末で区切った断片の並びを、WAV の無音で区切られた声に全体で当てて選ぶ（`align.py`。`timing: measured`）。`chunk_frames` の無い記録は、段落の開始（`paragraph_starts_sec`）から文字の重みで推定
   （`timing: estimated`）。固定尺の枠で無音を詰めた記録（`fit.cuts`）は詰めた後の秒に直す
 - 字幕＝文ごと（文末の句点を落とす）。2 行に入らなければ読点の直後で分け、字幕の中の改行も読点の直後だけ
 - 字幕の別表記（台本の `subtitles`、Markdown では `<!-- subtitle: … -->`）があれば、その段落の字幕は別表記の文。合成には使わない
@@ -183,6 +183,7 @@ slides の出力に加えて:
 | audio | 音声の正本（`--audio-ref`）と一致（正本が無ければ省く。erkit make は省く） |
 | subs | 全フレームの字幕帯を走査し、字幕の表示フレームが cues と一致。MP4 の隣の SRT とも照合 |
 | frames | 字幕・場面の切替の前後のフレームを MP4 から取り出し、描画結果と画素で比べる |
+| speech | MP4 の声から文の切れ目を測り直し、文の時刻と比べる（ずれ・長さが合わない・紛らわしい・無音が無い。声が無ければ省く） |
 | text | 画面の文字を集め、`verify.yaml` の禁止語と照合 |
 
 `verify.yaml`（場面コードのフォルダかその親。無くてもよい。題材の固有の語は公開のリポジトリに入れない）の書き方は `verify.py` の先頭。

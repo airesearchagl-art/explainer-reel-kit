@@ -357,7 +357,7 @@ def render_storyboard(storyboard: Path, doc: Mapping[str, Any], out_dir: Path, s
 
 # ---------------------------------------------------------------- 5. 検証（mux の後）
 
-VERIFY_KEYS = ("probe", "decode", "audio", "subtitles", "frame_compare", "screen_text")
+VERIFY_KEYS = ("probe", "decode", "audio", "subtitles", "frame_compare", "speech", "screen_text")
 
 
 def verify_storyboard(out_dir: Path, stem: str, scenes_dir: Path | None = None, *, storyboard: Path | None = None,
